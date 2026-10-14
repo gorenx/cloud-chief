@@ -37,6 +37,7 @@ export function WorkerPage() {
 
   const selectStep = useCallback(
     (step: WorkerViewMode) => {
+      if (step === activeStep) return;
       pinStop.current?.();
       pendingScrollTop.current = readMainScrollTop(scrollRef);
       resetWizardMainScroll(scrollRef);

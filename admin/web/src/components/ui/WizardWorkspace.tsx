@@ -62,7 +62,7 @@ export function WizardWorkspace({
           className={cn(
             "min-w-0 flex-1 px-5 py-4",
             scrollMain &&
-              "max-h-[min(72vh,calc(100dvh-14rem))] overflow-y-auto overscroll-contain [overflow-anchor:none]",
+              "max-h-[min(72vh,calc(100dvh-14rem))] overflow-y-auto [overflow-anchor:none]",
           )}
         >
           {children}
