@@ -1,0 +1,41 @@
+name = "image-host-worker"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+# 仅影响本地 `wrangler dev`（线上不涉及端口）。8787-8790 已被 admin/ai-gateway/revenuecat/auth 占用。
+[dev]
+port = 8791
+
+# 非敏感配置放 vars（可改）。
+[vars]
+# 预签名 URL 走 R2 的 S3 API 端点：<account_id>.r2.cloudflarestorage.com（region 固定 auto）。
+R2_ACCOUNT_ID = "b3838716ec9751a9294f72ae81d4eba3"
+# 桶名，需与下方 [[r2_buckets]] 一致；部署前先在 Dashboard 创建该桶。
+R2_BUCKET = "image-bed"
+# 公共直链模式：填绑定到桶的自定义域（或 r2.dev），下载 URL 永久公开，适合博客外链；
+# 留空 = 私有模式，每次下载签发短期预签名 URL（R2 预签名不支持自定义域，公共访问只能走这里）。
+PUBLIC_BASE_URL = "https://img.angoren.com"
+# 预签名 URL 有效期（秒），默认 300，R2 上限 7 天。
+PRESIGN_TTL_SECONDS = "300"
+# 上传大小上限（字节）：签发时校验声明值，commit 时校验实际值。默认 25 MiB。
+MAX_UPLOAD_BYTES = "26214400"
+# 允许上传的图片类型（逗号分隔）。svg 默认关闭：公共域下有存储型 XSS 风险。
+ALLOWED_CONTENT_TYPES = "image/jpeg,image/png,image/gif,image/webp,image/avif"
+
+# 管理面操作（list/head/delete/commit 校验）走 binding；预签名本身不需要它。
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "image-bed"
+
+# 敏感值用 secret 注入，不要写在这里：
+#   npx wrangler secret put AUTH_TOKENS
+#   npx wrangler secret put R2_ACCESS_KEY_ID
+#   npx wrangler secret put R2_SECRET_ACCESS_KEY
+# 本地开发用 .dev.vars（见 .dev.vars.example）。

@@ -1,0 +1,11 @@
+# Worker 本地密钥（wrangler dev）。线上用 `wrangler secret put`。
+# 非敏感配置见 wrangler.toml [vars]；与 admin/.env 无关。
+# 复制：cp .dev.vars.example .dev.vars
+
+# 客户端访问令牌（逗号分隔可配多个）；以 Authorization: Bearer <token> 携带。
+AUTH_TOKENS=dev-token-change-me
+
+# R2 API Token（Dashboard → R2 → Manage R2 API Tokens，权限 Object Read & Write）。
+# 预签名必须用这组 S3 兼容凭证，不是 R2 binding；本地不填则签发接口返回 500。
+R2_ACCESS_KEY_ID=你的AccessKeyId
+R2_SECRET_ACCESS_KEY=你的SecretAccessKey

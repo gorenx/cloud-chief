@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 Cloud Chief is a local infrastructure console for one-person company (OPC) projects. It keeps service configuration, deployment, operations, status checks, and troubleshooting in one place. Business applications use the deployed APIs without carrying cloud credentials or maintaining separate operations scripts.
 
-The repository currently integrates Cloudflare, Supabase, and RevenueCat, with deployable authentication, AI proxy, entitlement, and quota components. This is the feature set needed by current OPC projects, not a fixed roadmap. Future integrations should follow actual product needs.
+The repository currently integrates Cloudflare, Supabase, and RevenueCat, with deployable authentication, AI proxy, entitlement, quota, and image hosting components. This is the feature set needed by current OPC projects, not a fixed roadmap. Future integrations should follow actual product needs.
 
 ## Current features
 
@@ -56,6 +56,15 @@ The repository currently integrates Cloudflare, Supabase, and RevenueCat, with d
 | Provider forwarding | Builds upstream URLs, injects credentials, and forwards responses | Partial: currently uses DashScope names and compatible paths |
 | Provider adapter registry | Selects credentials, paths, and model catalogs by provider | Not implemented |
 
+### Image hosting
+
+| Feature | What it does | Status |
+| --- | --- | --- |
+| Token auth | Validates bearer tokens before issuing R2 URLs | Available, automated tests |
+| Presigned uploads | Issues five-minute R2 presigned PUT URLs; image bytes bypass the Worker | Available, automated tests |
+| Object management | Lists, verifies (size and magic bytes), and deletes stored images | Available, automated tests |
+| Public or private serving | Returns permanent public links or short-lived presigned GET URLs | Available, automated tests |
+
 ### Authentication, billing, and data
 
 | Feature | What it does | Status |
@@ -74,6 +83,7 @@ The repository currently integrates Cloudflare, Supabase, and RevenueCat, with d
 | [`ai-gateway-worker/`](ai-gateway-worker/README.md) | AI proxy called by business applications |
 | [`worker-revenuecat/`](worker-revenuecat/README.md) | RevenueCat reads, webhooks, and entitlement sync |
 | [`auth-worker/`](auth-worker/README.md) | Better Auth and D1 authentication service |
+| [`image-host-worker/`](image-host-worker/README.md) | R2 image hosting control plane with presigned URLs |
 | [`wren-supabase/`](wren-supabase/README.md) | Supabase migrations, RLS, and quota RPCs |
 | [`packages/gateway-core/`](packages/gateway-core/) | Shared AI quota and RevenueCat entitlement logic |
 | [`admin/docs/`](admin/docs/README.md) | Admin architecture, data sources, and API |

@@ -43,3 +43,4 @@ pnpm-debug.log*
 
 # Local git hooks installed outside repo policy
 .githooks/
+.zcode/

@@ -3,6 +3,7 @@ packages:
   - "admin/web"
   - "ai-gateway-worker"
   - "auth-worker"
+  - "image-host-worker"
   - "worker-revenuecat"
   - "packages/*"
   - "pg-migration-sql"

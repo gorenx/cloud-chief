@@ -6,7 +6,7 @@
 
 Cloud Chief 是面向一人公司（One-Person Company，OPC）项目的本地基础设施控制台。它把常用服务的配置、部署、运维、状态检查和排障集中到一个地方，业务项目只需使用部署后的 API，不必自行保管云平台密钥或维护分散的运维脚本。
 
-仓库目前接入了 Cloudflare、Supabase 和 RevenueCat，并提供认证、AI 代理、权益和配额等现成组件。这些只是现阶段为 OPC 项目实现的功能，不是固定路线图；后续接什么服务，以实际业务需要为准。
+仓库目前接入了 Cloudflare、Supabase 和 RevenueCat，并提供认证、AI 代理、权益、配额和图床等现成组件。这些只是现阶段为 OPC 项目实现的功能，不是固定路线图；后续接什么服务，以实际业务需要为准。
 
 ## 当前功能
 
@@ -56,6 +56,15 @@ Cloud Chief 是面向一人公司（One-Person Company，OPC）项目的本地�
 | Provider 转发 | 组装上游地址、注入密钥并透传响应 | 部分：当前仍使用 DashScope 命名和兼容路径 |
 | 通用 Adapter Registry | 按 provider 选择凭据、路径和模型目录 | 未实现 |
 
+### 图床
+
+| 功能 | 实际作用 | 状态 |
+| --- | --- | --- |
+| 令牌鉴权 | 校验 Bearer 令牌后才签发 R2 URL | 可用，有自动化测试 |
+| 预签名上传 | 签发 5 分钟 R2 预签名 PUT URL；图片字节不经过 Worker | 可用，有自动化测试 |
+| 对象管理 | 列出、校验（大小与魔数）和删除已存图片 | 可用，有自动化测试 |
+| 公共/私有服务 | 返回永久公共直链或短期预签名 GET URL | 可用，有自动化测试 |
+
 ### 认证、计费与数据
 
 | 功能 | 实际作用 | 状态 |
@@ -74,6 +83,7 @@ Cloud Chief 是面向一人公司（One-Person Company，OPC）项目的本地�
 | [`ai-gateway-worker/`](ai-gateway-worker/README.zh-CN.md) | 面向业务应用的 AI 代理 |
 | [`worker-revenuecat/`](worker-revenuecat/README.zh-CN.md) | RevenueCat 查询、Webhook 和权益同步 |
 | [`auth-worker/`](auth-worker/README.zh-CN.md) | 基于 Better Auth 和 D1 的认证服务 |
+| [`image-host-worker/`](image-host-worker/README.zh-CN.md) | 基于 R2 预签名 URL 的图床控制面 |
 | [`wren-supabase/`](wren-supabase/README.zh-CN.md) | Supabase migration、RLS 和配额 RPC |
 | [`packages/gateway-core/`](packages/gateway-core/) | AI 配额与 RevenueCat 权益的共享逻辑 |
 | [`admin/docs/`](admin/docs/README.zh-CN.md) | Admin 架构、数据来源和 API |
