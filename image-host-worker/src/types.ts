@@ -13,8 +13,13 @@ export interface Env {
   MAX_UPLOAD_BYTES: string;
   // 允许的图片 content-type 白名单（逗号分隔）。
   ALLOWED_CONTENT_TYPES: string;
-  // 客户端令牌（逗号分隔，secret）。
+  // Privileged Worker tokens, comma-separated (secret).
   AUTH_TOKENS: string;
+
+  // Optional short-lived user JWT verification. Configure all three to enable it.
+  AUTH_JWT_ISSUER?: string;
+  AUTH_JWT_AUDIENCE?: string;
+  AUTH_JWKS_URL?: string;
 
   // 管理面操作（list/head/delete/commit）走 binding；预签名不需要它。
   BUCKET: R2Bucket;

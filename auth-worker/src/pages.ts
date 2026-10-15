@@ -4,7 +4,10 @@ import { html } from "./http";
 import type { AppContext } from "./types";
 
 export function signInPage(c: AppContext): Response {
-  const next = escapeHtml(callbackURL(c));
+  const next = callbackURL(c);
+  const oauthQuery = signedOAuthQuery(new URL(c.req.url));
+  const linkedQuery = new URLSearchParams(new URL(c.req.url).search);
+  linkedQuery.set("next", next);
   const name = escapeHtml(appName(c.env));
   const body = `
     <h1>${name}</h1>
@@ -20,7 +23,7 @@ export function signInPage(c: AppContext): Response {
       </label>
       <div class="row">
         <button type="submit">登录</button>
-        <a class="button" href="/sign-up?next=${encodeURIComponent(next)}">注册</a>
+        <a class="button" href="/sign-up?${escapeHtml(linkedQuery.toString())}">注册</a>
       </div>
       <p id="message" class="muted"></p>
     </form>
@@ -39,7 +42,8 @@ export function signInPage(c: AppContext): Response {
           body: JSON.stringify({
             email: String(fd.get("email") || ""),
             password: String(fd.get("password") || ""),
-            callbackURL: ${JSON.stringify(next)}
+            callbackURL: ${scriptJSON(next)},
+            oauth_query: ${scriptJSON(oauthQuery)}
           })
         });
         if (!res.ok) {
@@ -48,14 +52,18 @@ export function signInPage(c: AppContext): Response {
           message.textContent = data.message || data.error || "登录失败";
           return;
         }
-        location.href = ${JSON.stringify(next)};
+        const data = await res.json().catch(() => ({}));
+        location.href = data.url || ${scriptJSON(next)};
       });
     </script>`;
   return html(pageShell(`${name} 登录`, body));
 }
 
 export function signUpPage(c: AppContext): Response {
-  const next = escapeHtml(callbackURL(c));
+  const next = callbackURL(c);
+  const oauthQuery = signedOAuthQuery(new URL(c.req.url));
+  const linkedQuery = new URLSearchParams(new URL(c.req.url).search);
+  linkedQuery.set("next", next);
   const name = escapeHtml(appName(c.env));
   const body = `
     <h1>创建账号</h1>
@@ -74,7 +82,7 @@ export function signUpPage(c: AppContext): Response {
       </label>
       <div class="row">
         <button type="submit">注册并登录</button>
-        <a class="button" href="/sign-in?next=${encodeURIComponent(next)}">已有账号</a>
+        <a class="button" href="/sign-in?${escapeHtml(linkedQuery.toString())}">已有账号</a>
       </div>
       <p id="message" class="muted"></p>
     </form>
@@ -94,7 +102,8 @@ export function signUpPage(c: AppContext): Response {
             name: String(fd.get("name") || ""),
             email: String(fd.get("email") || ""),
             password: String(fd.get("password") || ""),
-            callbackURL: ${JSON.stringify(next)}
+            callbackURL: ${scriptJSON(next)},
+            oauth_query: ${scriptJSON(oauthQuery)}
           })
         });
         if (!res.ok) {
@@ -103,7 +112,8 @@ export function signUpPage(c: AppContext): Response {
           message.textContent = data.message || data.error || "注册失败";
           return;
         }
-        location.href = ${JSON.stringify(next)};
+        const data = await res.json().catch(() => ({}));
+        location.href = data.url || ${scriptJSON(next)};
       });
     </script>`;
   return html(pageShell(`${name} 注册`, body));
@@ -112,9 +122,10 @@ export function signUpPage(c: AppContext): Response {
 export async function consentPage(c: AppContext): Promise<Response> {
   const session = await sessionFromRequest(c);
   if (!session) {
-    const next = `${new URL(c.req.url).pathname}${new URL(c.req.url).search}`;
+    const params = new URL(c.req.url).searchParams;
+    params.set("next", "/consent");
     return Response.redirect(
-      `${baseURL(c.env, c.req.raw)}/sign-in?next=${encodeURIComponent(next)}`,
+      `${baseURL(c.env, c.req.raw)}/sign-in?${params.toString()}`,
       302,
     );
   }
@@ -122,7 +133,6 @@ export async function consentPage(c: AppContext): Promise<Response> {
   const url = new URL(c.req.url);
   const clientId = url.searchParams.get("client_id") ?? "";
   const scope = url.searchParams.get("scope") ?? "";
-  const state = url.searchParams.get("state") ?? "";
   const body = `
     <h1>授权访问</h1>
     <p><strong>${escapeHtml(clientId || "OAuth client")}</strong> 请求访问你的账号。</p>
@@ -146,9 +156,8 @@ export async function consentPage(c: AppContext): Promise<Response> {
           credentials: "include",
           body: JSON.stringify({
             accept: true,
-            client_id: ${JSON.stringify(clientId)},
-            scope: ${JSON.stringify(scope)},
-            state: ${JSON.stringify(state)}
+            scope: ${scriptJSON(scope)},
+            oauth_query: ${scriptJSON(signedOAuthQuery(url))}
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -165,7 +174,10 @@ export async function consentPage(c: AppContext): Promise<Response> {
 
 function callbackURL(c: AppContext): string {
   const next = new URL(c.req.url).searchParams.get("next");
-  return next && next.startsWith("/") ? next : "/";
+  if (!next || !next.startsWith("/") || /[\\\x00-\x20]/.test(next)) return "/";
+  const origin = new URL(c.req.url).origin;
+  const target = new URL(next, origin);
+  return target.origin === origin ? `${target.pathname}${target.search}${target.hash}` : "/";
 }
 
 function pageShell(title: string, body: string): string {
@@ -204,4 +216,19 @@ function escapeHtml(value: string): string {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+}
+
+function scriptJSON(value: unknown): string {
+  return (JSON.stringify(value) ?? "undefined").replaceAll("<", "\\u003c");
+}
+
+function signedOAuthQuery(url: URL): string | undefined {
+  const params = url.searchParams;
+  if (!params.has("sig")) return undefined;
+  const names = new Set([...params.getAll("ba_param"), "sig", "ba_param"]);
+  const signed = new URLSearchParams();
+  params.forEach((value, key) => {
+    if (names.has(key)) signed.append(key, value);
+  });
+  return signed.toString();
 }

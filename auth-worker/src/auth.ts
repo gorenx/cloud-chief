@@ -1,7 +1,7 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { bearer, jwt } from "better-auth/plugins";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createLocalJWKSet, jwtVerify } from "jose";
 import { baseURL, isEnabled, trustedOrigins } from "./config";
 import { problem } from "./http";
 import type { AppContext, AuthSession, Env } from "./types";
@@ -95,7 +95,8 @@ async function verifyJwt(c: AppContext): Promise<Record<string, unknown> | Respo
 
   try {
     const issuer = baseURL(c.env, c.req.raw);
-    const jwks = createRemoteJWKSet(new URL("/api/auth/jwks", issuer));
+    const publicKeys = await createAuth(c.env, c.req.raw).api.getJwks();
+    const jwks = createLocalJWKSet(publicKeys);
     const { payload } = await jwtVerify(token, jwks, {
       issuer,
       audience: issuer,

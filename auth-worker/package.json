@@ -9,7 +9,8 @@
     "db:create": "wrangler d1 create cloud-chief-auth",
     "db:migrate:local": "wrangler d1 migrations apply cloud-chief-auth --local",
     "db:migrate:remote": "wrangler d1 migrations apply cloud-chief-auth --remote",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "^1.0.18",

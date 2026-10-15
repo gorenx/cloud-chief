@@ -192,8 +192,8 @@ POST /api/auth/oauth2/introspect
 POST /api/auth/oauth2/revoke
 GET  /api/auth/oauth2/userinfo
 POST /api/auth/oauth2/register
-GET  /.well-known/openid-configuration
-GET  /.well-known/oauth-authorization-server
+GET  /api/auth/.well-known/openid-configuration
+GET  /.well-known/oauth-authorization-server/api/auth
 ```
 
 The OAuth consent page is:
@@ -285,3 +285,7 @@ auth-worker/
     http.ts    # response helpers
     types.ts   # shared types
 ```
+
+## API Reference and Smoke Test
+
+See the [Chinese API reference](../doc/auth-worker-api.zh-CN.md) for credential types, OAuth parameters, deployment validation, and test data cleanup. With the local Worker running, use `pnpm --filter cloud-chief-auth-worker test:smoke`; set `AUTH_BASE_URL` to test a deployed instance. The smoke test creates a user, deletes its OAuth client, and revokes its sessions. The user record remains for database cleanup.

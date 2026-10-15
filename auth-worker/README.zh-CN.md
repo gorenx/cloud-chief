@@ -17,4 +17,4 @@ pnpm --filter cloud-chief-auth-worker dev
 
 Web 应用通过 `/api/auth/*` 完成注册、登录、登出和 token 获取；跨域 Cookie 请求必须使用 `credentials: "include"`。其他服务可通过 `/api/auth/jwks` 验证签发的 JWT。
 
-生产部署前应配置可信来源、OAuth redirect URI、强随机密钥，并执行远端 D1 migration。完整端点和示例见英文文档。
+生产部署前应配置可信来源、OAuth redirect URI、强随机密钥，并执行远端 D1 migration。完整端点、集成示例和部署验证记录见 [API 文档](../doc/auth-worker-api.zh-CN.md)。

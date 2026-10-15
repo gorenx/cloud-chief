@@ -77,14 +77,15 @@ async function uploadImage(workerUrl, token, file) {
 | 方法与路径 | 说明 |
 | --- | --- |
 | `POST /v1/uploads` | 请求体 `{ filename?, contentType, sizeBytes? }`。返回 `201` 与 `{ key, method, uploadUrl, expiresAt, headers, maxSizeBytes, publicUrl }`。失败：`400` 请求体非法，`413` 声明大小超限，`415` 类型不在 `ALLOWED_CONTENT_TYPES`。 |
+| `POST /v1/uploads/:key/renew` | 为同一 key 重新签发上传地址，无请求体；成功 `200`，对象已上传 `409`。 |
 | `GET /v1/files?limit=&cursor=` | 返回 `{ files: [{ key, size, uploaded }], truncated, cursor }`。`limit` 默认 50，上限 500。 |
 | `GET /v1/files/:key/url` | 返回 `{ key, url, expiresAt }`。公共模式 `expiresAt` 为 `null`。对象不存在返回 `404`。 |
 | `POST /v1/files/:key/commit` | 核查大小与魔数。`200 { ok: true, size, ... }` 或 `422 { ok: false, violations, deleted }`。`?delete=true` 删除违规对象。 |
 | `DELETE /v1/files/:key` | 返回 `{ key, deleted: true }`；对象不存在返回 `404`。 |
 
-所有 `/v1/*` 路由要求 `Authorization: Bearer <token>`，令牌来自 `AUTH_TOKENS` secret。
+所有 `/v1/*` 路由要求 `Authorization: Bearer <token>`。支持 `AUTH_TOKENS` 中的 Worker token（全桶管理）和 auth-worker 签发的短期用户 JWT（按用户隔离）。凭证与续期的完整说明见 [Worker API 文档](../image-host-worker/API.zh-CN.md)。
 
-对象 key 形如 `i/2026/10/13/a1b2c3d4e5f60718.png`：日期目录 + 16 位随机十六进制。生成 key 实践中不会碰撞；上传端点宁可报错也不会覆盖既有对象。
+对象 key 形如 `i/2026/10/13/a1b2c3d4e5f60718.png`：日期目录 + 16 位随机十六进制。JWT 用户的 key 还带有 `u/<SHA256(sub)>/` 前缀。新申请会检查随机 key 是否存在，但有效的预签名 PUT 地址可以重复使用，不提供一次性上传保证。
 
 ## 桌面工具说明
 

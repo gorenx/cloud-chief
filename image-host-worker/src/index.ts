@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
-import { isAuthorized } from "./auth";
+import { authenticate, canAccessKey, type Principal } from "./auth";
 import {
   allowedContentTypes,
   maxUploadBytes,
@@ -10,12 +10,12 @@ import {
   r2S3Host,
   ttlSeconds,
 } from "./config";
-import { extForContentType, generateObjectKey, normalizeContentType } from "./keys";
+import { contentTypeForKey, extForContentType, generateObjectKey, normalizeContentType } from "./keys";
 import { presign, type Presigned } from "./presign";
 import type { Env } from "./types";
 import { commitObject } from "./verify";
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: { principal: Principal } }>();
 
 app.use(
   "*",
@@ -29,9 +29,12 @@ app.use(
 app.get("/health", (c) => c.text("ok"));
 
 app.use("/v1/*", async (c, next) => {
-  if (!(await isAuthorized(c.req.header("authorization"), c.env))) {
+  const principal = await authenticate(c.req.header("authorization"), c.env);
+  if (!principal) {
     throw new HTTPException(401, { message: "invalid or missing bearer token" });
   }
+  c.set("principal", principal);
+  c.header("Cache-Control", "no-store");
   await next();
 });
 
@@ -58,6 +61,15 @@ app.post("/v1/uploads", async (c) => {
     return c.json({ error: "invalid JSON body" }, 400);
   }
 
+  if (
+    !body || typeof body !== "object" || Array.isArray(body) ||
+    (body.contentType !== undefined && typeof body.contentType !== "string") ||
+    (body.sizeBytes !== undefined && (
+      typeof body.sizeBytes !== "number" || !Number.isSafeInteger(body.sizeBytes) || body.sizeBytes < 0
+    ))
+  ) {
+    return c.json({ error: "invalid upload parameters" }, 400);
+  }
   const contentType = normalizeContentType(body.contentType);
   if (!contentType) return c.json({ error: "contentType is required" }, 400);
 
@@ -75,36 +87,59 @@ app.post("/v1/uploads", async (c) => {
     return c.json({ error: `declared size ${body.sizeBytes} exceeds limit ${max}` }, 413);
   }
 
-  // 随机 key + 存在性检查，避免覆盖既有对象（碰撞概率 ~2^-64，一次重试足够）。
-  let key = generateObjectKey(ext);
+  const principal = c.get("principal");
+  const prefix = principal.kind === "user" ? principal.prefix : "";
+  // Preserve legacy Worker-token keys; user JWTs receive an isolated namespace.
+  let key = prefix + generateObjectKey(ext);
   if (await c.env.BUCKET.head(key)) {
-    key = generateObjectKey(ext);
+    key = prefix + generateObjectKey(ext);
     if (await c.env.BUCKET.head(key)) {
       return c.json({ error: "key collision, please retry" }, 500);
     }
   }
 
-  const signed = await presignFor(c.env, "PUT", key);
-  const base = publicBaseUrl(c.env);
-  return c.json(
-    {
-      key,
-      method: "PUT",
-      uploadUrl: signed.url,
-      expiresAt: signed.expiresAt.toISOString(),
-      // 客户端直传时应携带的请求头。Content-Type 不参与签名，但 R2 按它存储。
-      headers: { "Content-Type": contentType },
-      maxSizeBytes: max,
-      publicUrl: base ? `${base}/${key}` : null,
-    },
-    201,
-  );
+  return c.json(await uploadDetails(c.env, key, contentType), 201);
+});
+
+async function uploadDetails(env: Env, key: string, contentType: string) {
+  const signed = await presignFor(env, "PUT", key);
+  const base = publicBaseUrl(env);
+  return {
+    key,
+    method: "PUT",
+    uploadUrl: signed.url,
+    expiresAt: signed.expiresAt.toISOString(),
+    headers: { "Content-Type": contentType },
+    maxSizeBytes: maxUploadBytes(env),
+    publicUrl: base ? `${base}/${key}` : null,
+  };
+}
+
+app.post("/v1/uploads/:key{.+}/renew", async (c) => {
+  const key = c.req.param("key");
+  if (!canAccessKey(c.get("principal"), key)) {
+    return c.json({ error: "object not found" }, 404);
+  }
+  // Only renew generated upload keys, including the legacy Worker-token layout.
+  if (!/^(?:u\/[0-9a-f]{64}\/)?i\/\d{4}\/\d{2}\/\d{2}\/[0-9a-f]{16}\.[a-z]+$/.test(key)) {
+    return c.json({ error: "invalid upload key" }, 400);
+  }
+  const contentType = contentTypeForKey(key);
+  if (!contentType || !allowedContentTypes(c.env).includes(contentType)) {
+    return c.json({ error: "content type no longer allowed" }, 415);
+  }
+  if (await c.env.BUCKET.head(key)) {
+    return c.json({ error: "object already uploaded; commit the existing object" }, 409);
+  }
+  return c.json(await uploadDetails(c.env, key, contentType));
 });
 
 app.get("/v1/files", async (c) => {
   const limitRaw = Number.parseInt(c.req.query("limit") ?? "", 10);
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 500) : 50;
+  const principal = c.get("principal");
   const listing = await c.env.BUCKET.list({
+    ...(principal.kind === "user" ? { prefix: principal.prefix } : {}),
     limit,
     cursor: c.req.query("cursor") || undefined,
   });
@@ -121,6 +156,9 @@ app.get("/v1/files", async (c) => {
 
 app.get("/v1/files/:key{.+}/url", async (c) => {
   const key = c.req.param("key");
+  if (!canAccessKey(c.get("principal"), key)) {
+    return c.json({ error: "object not found" }, 404);
+  }
   if (!(await c.env.BUCKET.head(key))) {
     return c.json({ error: "object not found" }, 404);
   }
@@ -139,12 +177,18 @@ app.get("/v1/files/:key{.+}/url", async (c) => {
 
 app.post("/v1/files/:key{.+}/commit", async (c) => {
   const key = c.req.param("key");
+  if (!canAccessKey(c.get("principal"), key)) {
+    return c.json({ error: "object not found" }, 404);
+  }
   const result = await commitObject(c.env, key, c.req.query("delete") === "true");
   return c.json(result.body, result.status as 200 | 404 | 422);
 });
 
 app.delete("/v1/files/:key{.+}", async (c) => {
   const key = c.req.param("key");
+  if (!canAccessKey(c.get("principal"), key)) {
+    return c.json({ error: "object not found" }, 404);
+  }
   if (!(await c.env.BUCKET.head(key))) {
     return c.json({ error: "object not found" }, 404);
   }
@@ -156,7 +200,7 @@ app.notFound((c) =>
   c.json(
     {
       error: "not found",
-      hint: "use POST /v1/uploads, GET /v1/files, GET /v1/files/:key/url, POST /v1/files/:key/commit, DELETE /v1/files/:key",
+      hint: "use POST /v1/uploads, POST /v1/uploads/:key/renew, GET /v1/files, GET /v1/files/:key/url, POST /v1/files/:key/commit, DELETE /v1/files/:key",
     },
     404,
   ),

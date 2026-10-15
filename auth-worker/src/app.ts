@@ -34,7 +34,7 @@ export function createApp() {
         jwtProtected: "/api/protected/jwt",
         sessionProtected: "/api/protected/session",
         jwks: "/api/auth/jwks",
-        oauthDiscovery: "/.well-known/openid-configuration",
+        oauthDiscovery: "/api/auth/.well-known/openid-configuration",
       },
     }),
   );
@@ -49,7 +49,11 @@ export function createApp() {
   });
 
   app.on(["GET", "POST"], "/.well-known/*", (c) => {
-    return createAuth(c.env, c.req.raw).handler(c.req.raw);
+    const url = new URL(c.req.url);
+    if (url.pathname === "/.well-known/openid-configuration") {
+      url.pathname = "/api/auth/.well-known/openid-configuration";
+    }
+    return createAuth(c.env, c.req.raw).handler(new Request(url, c.req.raw));
   });
 
   app.get("/api/session", async (c) => {
@@ -77,7 +81,7 @@ export function createApp() {
 
   app.onError((error) => {
     console.error(error);
-    return problem(500, "internal_error", error instanceof Error ? error.message : String(error));
+    return problem(500, "internal_error");
   });
 
   return app;

@@ -2,10 +2,15 @@
 # 非敏感配置见 wrangler.toml [vars]；与 admin/.env 无关。
 # 复制：cp .dev.vars.example .dev.vars
 
-# 客户端访问令牌（逗号分隔可配多个）；以 Authorization: Bearer <token> 携带。
+# Privileged Worker tokens (comma-separated); send as Authorization: Bearer <token>.
 AUTH_TOKENS=dev-token-change-me
 
 # R2 API Token（Dashboard → R2 → Manage R2 API Tokens，权限 Object Read & Write）。
 # 预签名必须用这组 S3 兼容凭证，不是 R2 binding；本地不填则签发接口返回 500。
 R2_ACCESS_KEY_ID=你的AccessKeyId
 R2_SECRET_ACCESS_KEY=你的SecretAccessKey
+
+# User JWT settings are configured in wrangler.toml. Override all three for local auth-worker.
+# AUTH_JWT_ISSUER=http://localhost:8790
+# AUTH_JWT_AUDIENCE=http://localhost:8790
+# AUTH_JWKS_URL=http://localhost:8790/api/auth/jwks

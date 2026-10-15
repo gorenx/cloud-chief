@@ -8,6 +8,7 @@ Cloud Chief 将提供商和计费凭据保存在 Cloudflare Worker 中。应用�
 
 | 文档 | 部署名 | 内容 |
 | --- | --- | --- |
+| [`auth-worker-api.zh-CN.md`](auth-worker-api.zh-CN.md) | `cloud-chief-auth-worker` | 邮箱认证、会话、JWT/JWKS、OAuth 与部署验证 |
 | [`../ai-gateway-worker/API.zh-CN.md`](../ai-gateway-worker/API.zh-CN.md) | `ai-gateway-proxy` | 端点和错误参考 |
 | [`ai-gateway-worker.zh-CN.md`](ai-gateway-worker.zh-CN.md) | `ai-gateway-proxy` | 客户端集成与流式处理 |
 | [`worker-revenuecat.zh-CN.md`](worker-revenuecat.zh-CN.md) | `revenuecat-proxy` | 订阅、指标、同步和 Webhook API |

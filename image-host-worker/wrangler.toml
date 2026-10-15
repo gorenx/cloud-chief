@@ -15,6 +15,10 @@ port = 8791
 
 # 非敏感配置放 vars（可改）。
 [vars]
+# Short-lived JWTs issued by auth-worker. Worker tokens remain available via AUTH_TOKENS.
+AUTH_JWT_ISSUER = "https://auth.angoren.com"
+AUTH_JWT_AUDIENCE = "https://auth.angoren.com"
+AUTH_JWKS_URL = "https://auth.angoren.com/api/auth/jwks"
 # 预签名 URL 走 R2 的 S3 API 端点：<account_id>.r2.cloudflarestorage.com（region 固定 auto）。
 R2_ACCOUNT_ID = "b3838716ec9751a9294f72ae81d4eba3"
 # 桶名，需与下方 [[r2_buckets]] 一致；部署前先在 Dashboard 创建该桶。

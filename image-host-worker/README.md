@@ -6,6 +6,8 @@ Image hosting control plane on a Cloudflare Worker + R2. The Worker only authent
 
 Integration guide: [`../doc/image-host-worker.md`](../doc/image-host-worker.md).
 
+API reference: [API.zh-CN.md](API.zh-CN.md), including Worker tokens, short-lived user JWTs and upload URL renewal.
+
 ## Architecture
 
 ```text
@@ -30,6 +32,7 @@ R2 presigned URLs do not work on custom domains, so two serving modes exist:
 | --- | --- |
 | `GET /health` | Public health check. |
 | `POST /v1/uploads` | Issues a presigned `PUT` URL for a new image. Body: `{ filename?, contentType, sizeBytes? }`. |
+| `POST /v1/uploads/:key/renew` | Reissues a PUT URL for the same pending object key; requires valid authentication. Existing objects return 409. |
 | `GET /v1/files` | Lists stored objects (`?limit=&cursor=`). |
 | `GET /v1/files/:key/url` | Issues a download URL (public link or presigned `GET`). |
 | `POST /v1/files/:key/commit` | Verifies the uploaded size and image magic bytes through the R2 binding. `?delete=true` removes violations. |
@@ -44,7 +47,7 @@ R2 presigned URLs do not work on custom domains, so two serving modes exist:
 3. Set the secrets:
 
 ```bash
-npx wrangler secret put AUTH_TOKENS          # comma-separated client tokens
+npx wrangler secret put AUTH_TOKENS          # privileged Worker tokens, comma-separated
 npx wrangler secret put R2_ACCESS_KEY_ID
 npx wrangler secret put R2_SECRET_ACCESS_KEY
 ```
@@ -78,7 +81,7 @@ For a live round trip (auth → presign → direct upload → commit → downloa
 
 ## Security notes
 
-- Client tokens live in the `AUTH_TOKENS` secret. Rotate them instead of reusing gateway or provider credentials.
+- Worker tokens in `AUTH_TOKENS` retain full-bucket management access. Keep them on trusted servers; use auth-worker user JWTs in untrusted clients. User JWTs only access their own `u/<SHA256(sub)>/` namespace. Configure `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`, and `AUTH_JWKS_URL` to enable JWT verification.
 - A presigned URL is itself a bearer credential: anyone holding it can upload or download within the TTL. Keep the TTL short (default 300 s) and always use HTTPS.
 - Only the `host` header is signed, so clients do not need to reproduce any other header exactly; the `headers` field of the upload response tells the client what to send.
 - The Worker never sees image bytes; `commit` reads only the first 16 bytes for magic-byte sniffing.

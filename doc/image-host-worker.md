@@ -77,14 +77,15 @@ async function uploadImage(workerUrl, token, file) {
 | Method and path | Description |
 | --- | --- |
 | `POST /v1/uploads` | Body `{ filename?, contentType, sizeBytes? }`. Returns `201` with `{ key, method, uploadUrl, expiresAt, headers, maxSizeBytes, publicUrl }`. Rejections: `400` malformed body, `413` declared size over limit, `415` type not in `ALLOWED_CONTENT_TYPES`. |
+| `POST /v1/uploads/:key/renew` | Reissues a PUT URL for the same key. No request body. Returns `200`, or `409` if the object is already uploaded. |
 | `GET /v1/files?limit=&cursor=` | Returns `{ files: [{ key, size, uploaded }], truncated, cursor }`. `limit` defaults to 50, capped at 500. |
 | `GET /v1/files/:key/url` | Returns `{ key, url, expiresAt }`. `expiresAt` is `null` in public mode. `404` if the object does not exist. |
 | `POST /v1/files/:key/commit` | Verifies size and magic bytes. `200 { ok: true, size, ... }` or `422 { ok: false, violations, deleted }`. `?delete=true` removes violating objects. |
 | `DELETE /v1/files/:key` | Returns `{ key, deleted: true }`, `404` if missing. |
 
-All `/v1/*` routes require `Authorization: Bearer <token>` where the token comes from the `AUTH_TOKENS` secret.
+All `/v1/*` routes require `Authorization: Bearer <token>`. Worker tokens from `AUTH_TOKENS` retain full-bucket management access. Short-lived auth-worker JWTs are restricted to the user namespace `u/<SHA256(sub)>/`. See the [Worker API reference](../image-host-worker/API.zh-CN.md) for authentication and upload URL renewal.
 
-Object keys look like `i/2026/10/13/a1b2c3d4e5f60718.png`: date folders plus 16 random hex characters. Generated keys never collide in practice; the upload endpoint rejects a collision rather than overwriting.
+Object keys look like `i/2026/10/13/a1b2c3d4e5f60718.png`: date folders plus 16 random hex characters. User JWT uploads prepend `u/<SHA256(sub)>/`. New upload requests check for collisions, but a valid presigned PUT URL can be reused and may overwrite its object.
 
 ## Notes for desktop tools
 
