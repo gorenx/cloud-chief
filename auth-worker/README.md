@@ -303,3 +303,23 @@ auth-worker/
 ## API Reference and Smoke Test
 
 See the [Chinese API reference](../doc/auth-worker-api.zh-CN.md) for credential types, OAuth parameters, deployment validation, and test data cleanup. Build `auth-web` first. With the local Worker running, use `pnpm --filter cloud-chief-auth-worker test:smoke`; set `AUTH_BASE_URL` to test a deployed instance. The smoke test creates a user, deletes its OAuth client, and revokes its sessions. The user record remains for database cleanup.
+
+## Review verification — 2026-11-05
+
+Reviewed and repaired in `c54f389`, after the original feature submission `ae9004e`. Scope: Auth/Skill request handlers, existing-Auth integration, D1/R2 commit and recovery paths, account UI and publication preparation.
+
+| Confirmed issue | Result |
+| --- | --- |
+| In-memory rate limits reset with an isolate | Better Auth's database backend persists shared counters; a real Worker restart still returns 429 |
+| Password recovery left offline OAuth grants usable | The user approved revocation; the reset hook advances the checkpoint, revokes refresh rows and removes ordinary sessions together |
+| Rotation/code exchange could overlap recovery and create a later refresh row | Native request hooks compare issuance generations; original authentication timestamps also reject rows created late by an older issuer, while new sign-in/grants remain usable |
+| Key-store failures were returned as invalid JWTs | Storage failure is 503; malformed/expired credentials remain 401 without raw internal error details |
+| Account/consent pages could be framed and API caching was unspecified | Framing is denied, referrers suppressed and API responses marked no-store |
+
+The grant guard reuses the pinned provider's existing SHA-256/base64url format, native request state and OAuth handlers. It does not implement token rotation or replace the account service. The credential write and revocation batch remain separate commits; unconfirmed results are not automatically replayed. Native framework rate-limit storage configuration is documented in [Better Auth](https://better-auth.com/docs/concepts/rate-limit).
+
+Validation after the repair: all workspace type checks and 288 tests passed, including Auth's 7 checks and Skill's 25. Both Worker/browser builds and dry-run bundles passed. Auth output: 2,530.56 KiB (409.01 KiB gzip); Skill output: 781.21 KiB (130.38 KiB gzip). Browser assets are measured separately in the earlier build sections; these are observations, not new thresholds.
+
+Isolated real Chrome acceptance additionally passed password changes/recovery, consumed and expired links, persisted limits across restart, lost committed reply, locale/mobile rendering and the complete OAuth PKCE flow. The same fixture verified usable OAuth refresh before recovery, refusal afterwards, new sign-in/grant success, and a second recovery updating the existing checkpoint. Artifacts: ignored `dist/password-check/27546bce-8939-4297-90fe-1f8c05704fa2/`. The issuance-overlap and old-issuer cutoff cases use native SDK hooks/controlled storage, rather than claiming a multi-region production race test. Skill's separate local real-browser acceptance also passed; see [its record](../skill-worker/README.md#review-verification--2026-11-05).
+
+This review did not deploy or migrate production. Deployment must apply `0002_rate_limit.sql` and `0003_oauth_revocations.sql` before uploading the repaired Worker; the deploy script now does so. Existing tables, account IDs, signing keys and sender secrets require no replacement. Actual production inbox delivery and real-user password changes are outside these isolated checks.
