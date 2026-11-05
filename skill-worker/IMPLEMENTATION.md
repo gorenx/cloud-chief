@@ -9,3 +9,9 @@ All writes use one catalog-generation transaction guard. Operation identities an
 Management consumers: package list/detail, ZIP preparation, publication upload/commit/reconciliation, listing/recommended release/download availability, operation history and cancellation. JSON schemas, policy limits and response types live in contracts. The browser builds a manifest from bounded ZIP contents using existing-format SKILL.md, then the Worker validates the declared manifest and R2 checksum; clients still verify installed content independently.
 
 Before delivery: run D1/R2/JWT integration tests including failures and concurrency, type checks, web build, Worker bundling and actual desktop/mobile browser checks. No production resources are created or deployed without a separate request.
+
+## Review corrections
+
+Public catalog/download reads exclude operation receipts entirely. Publishing reads only its original operation while retaining the same catalog-generation transaction guard. Management cookie writes carry the browser's expected publisher subject, checked against the authenticated subject before invoking the use case; the expectation is a conflict guard, never authorization. Local recovery intents are stored separately by publisher and operation ID. Completing one request removes only that original record, preserving other tabs' requests. Legacy single-intent records migrate only against a loaded management snapshot confirming their owner or absence.
+
+The Auth adapter preserves upstream rate-limit status and its deadline, forwards the edge-provided client IP for same-zone Cloudflare requests and rejects malformed tokens as credentials errors. SemVer input excludes aliases such as a leading v; published version comparisons retain legacy alias equivalence. Archive preparation bounds actual inflated bytes as well as declared headers before manifest creation.
