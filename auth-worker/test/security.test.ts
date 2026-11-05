@@ -178,3 +178,101 @@ test("refresh tokens from before recovery stay rejected even if an older issuer 
   assert.throws(() => grants.assertRefreshEligible(original, undefined));
   grants.assertRefreshEligible(original, new Date(3000));
 });
+
+test("declared and streamed oversized bodies are rejected before database access", async () => {
+  for (const declared of [true, false]) {
+    const headers = new Headers({ "content-type": "application/json" });
+    const bytes = new TextEncoder().encode("x".repeat(70 * 1024));
+    if (declared) headers.set("content-length", String(bytes.length));
+    const body = declared
+      ? bytes
+      : new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        });
+    const response = await createApp().request(
+      authOrigin + "/api/auth/sign-up/email",
+      { method: "POST", headers, body, duplex: "half" } as RequestInit,
+      bindings(),
+    );
+    assert.equal(response.status, 413);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+});
+
+test("a stale verified credential cannot overwrite a later credential", async () => {
+  const { passwordCredentials } = await import("../src/password-credentials");
+  const initial = {
+    id: "fixture-account",
+    userId: "fixture-user",
+    providerId: "credential",
+    password: "original-hash",
+  };
+  let current = initial;
+  let expectedHash: unknown;
+  const native = {
+    findMany: async () => [current],
+    transaction: async (action: (adapter: unknown) => Promise<unknown>) =>
+      action(native),
+  } as unknown as import("better-auth/adapters").DBAdapter;
+  const db = {
+    prepare: (sql: string) => ({
+      bind: (...values: unknown[]) => {
+        if (sql.startsWith('UPDATE "account"')) expectedHash = values[4];
+        return {};
+      },
+    }),
+    batch: async () => [{ meta: { changes: 0 } }],
+  } as unknown as D1Database;
+  const adapter = passwordCredentials(native, db, false);
+  await adapter.findMany({ model: "account" });
+  current = { ...initial, password: "concurrent-hash" };
+  await assert.rejects(
+    adapter.transaction(async (transaction) =>
+      transaction.update({
+        model: "account",
+        where: [{ field: "id", value: initial.id }],
+        update: { password: "replacement-hash" },
+      }),
+    ),
+    (error: unknown) =>
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      error.status === "CONFLICT",
+  );
+  assert.equal(expectedHash, "original-hash");
+});
+
+test("password sign-in cannot release a session verified before a concurrent password change", async () => {
+  const { passwordCredentials } = await import("../src/password-credentials");
+  const account = {
+    id: "fixture-account",
+    userId: "fixture-user",
+    providerId: "credential",
+    password: "original-hash",
+  };
+  let deleted: string | undefined;
+  const native = {
+    findOne: async (input: { model: string }) =>
+      input.model === "user"
+        ? { id: account.userId, account: [account] }
+        : { ...account, password: "concurrent-hash" },
+    create: async () => ({ id: "unissued-session", userId: account.userId }),
+    delete: async (input: { where: { value: string }[] }) => {
+      deleted = input.where[0].value;
+    },
+  } as unknown as import("better-auth/adapters").DBAdapter;
+  const adapter = passwordCredentials(native, {} as D1Database, false);
+  await adapter.findOne({
+    model: "user",
+    where: [{ field: "email", value: "fixture@example.test" }],
+    join: { account: true },
+  });
+  await assert.rejects(
+    adapter.create({ model: "session", data: { userId: account.userId } }),
+  );
+  assert.equal(deleted, "unissued-session");
+});

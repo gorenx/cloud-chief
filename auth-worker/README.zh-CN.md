@@ -21,6 +21,6 @@ Web 应用通过 `/api/auth/*` 完成注册、登录、登出和 token 获取；
 
 ## 账户前端与审查修复
 
-账户页位于独立 [web](web/README.md)，采用 React／Vite／Radix Themes，使用 Workers Static Assets 与 Auth API 同域部署。登录、改密与邮箱恢复均复用 Better Auth。密码重置会撤销普通会话和 OAuth 长期 refresh 授权；已有 JWT 保持原有效期。
+账户页位于独立 [web](web/README.md)，采用 React／Vite／Radix Themes，使用 Workers Static Assets 与 Auth API 同域部署。登录、改密与邮箱恢复均复用 Better Auth。修改密码和密码重置均将密码写入、普通会话删除、OAuth 长期 refresh 授权撤销合并为一笔 D1 事务，成功后清除登录 Cookie 并返回登录页；已有 JWT 保持原有效期。
 
 审查版新增 `0002_rate_limit.sql`、`0003_oauth_revocations.sql`，用于持久限流及恢复撤销检查点。`pnpm --filter cloud-chief-auth-worker deploy` 会先构建、应用生产迁移，再部署 Worker。当前修复的本地验证与是否已部署，以[英文验收记录](README.md#review-verification--2026-11-05)为准。

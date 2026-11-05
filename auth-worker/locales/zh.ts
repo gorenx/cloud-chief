@@ -2,16 +2,14 @@ import type { passwordEnglish } from "./en";
 
 export const passwordChinese: Record<keyof typeof passwordEnglish, string> = {
   title: "修改密码",
-  description: "请输入当前密码，然后设置新密码。",
+  description: "请输入当前密码，然后设置新密码。成功后所有设备均需重新登录。",
   account: "账号",
   current: "当前密码",
   next: "新密码",
   confirm: "确认新密码",
-  revoke: "退出其他登录会话",
   submit: "修改密码",
   pending: "正在修改密码…",
-  success: "密码已修改。",
-  revoked: "密码已修改，其他登录会话已退出。",
+  success: "密码已修改，请使用新密码重新登录。",
   mismatch: "两次输入的新密码不一致。",
   invalid: "当前密码不正确，请核对后重试。",
   rejected: "请求被拒绝，请检查输入后重试。",

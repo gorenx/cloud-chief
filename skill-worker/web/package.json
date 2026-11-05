@@ -12,9 +12,9 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "lucide-react": "0.577.0",
-    "fflate": "0.8.2",
+    "fflate": "0.8.3",
     "yaml": "2.9.0",
-    "zod": "4.4.3",
+    "zod": "4.6.6",
     "semver": "7.8.5"
   },
   "devDependencies": {

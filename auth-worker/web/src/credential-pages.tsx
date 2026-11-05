@@ -20,6 +20,13 @@ export function CredentialPage({ signup = false }: { signup?: boolean }) {
   const [message, setMessage] = useState("");
   const active = usePageLifetime();
   const next = callbackPath(params.get("next"));
+  const completed = !signup ? params.get("reason") : null;
+  const completion =
+    completed === "password-changed"
+      ? copy.success
+      : completed === "password-reset"
+        ? copy.resetSuccess
+        : "";
   const linkedQuery = new URLSearchParams(params);
   linkedQuery.set("next", next);
   return (
@@ -30,6 +37,7 @@ export function CredentialPage({ signup = false }: { signup?: boolean }) {
       <Text as="p" color="gray" size="2" className="description">
         {signup ? copy.signupDescription : copy.loginDescription}
       </Text>
+      <Feedback message={completion} success />
       <form
         onSubmit={async (event) => {
           event.preventDefault();

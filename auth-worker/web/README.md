@@ -7,8 +7,8 @@ React/Vite browser application deployed with Workers Static Assets on the Auth o
 - [src/auth-client.ts](src/auth-client.ts): official client configuration; automatic write retries disabled.
 - [src/copy.tsx](src/copy.tsx): English/Chinese projection and language choice.
 - [src/controls.tsx](src/controls.tsx): labeled Radix fields, native confirmation validation and feedback.
-- [src/credential-pages.tsx](src/credential-pages.tsx): sign-in, registration and local callback validation.
-- [src/password-pages.tsx](src/password-pages.tsx): signed-in changes, recovery requests and token-based reset.
+- [src/credential-pages.tsx](src/credential-pages.tsx): sign-in, registration, fixed localized password-completion reasons and local callback validation.
+- [src/password-pages.tsx](src/password-pages.tsx): signed-in changes, recovery requests and token-based reset; confirmed password mutations navigate to sign-in, while unknown results retain inputs without replay.
 - [src/account-pages.tsx](src/account-pages.tsx): account view, sign-out and OAuth consent.
 - [src/styles.css](src/styles.css): restrained dark/amber layout matching Skill management.
 - [index.html](index.html), [vite.config.ts](vite.config.ts), [package.json](package.json), [tsconfig.json](tsconfig.json): build and development configuration. Copy [.env.example](.env.example) to `.env.production` to inject the optional public Skill URL, or provide `VITE_SKILLS_URL` in the build environment. No secret belongs in Vite variables.

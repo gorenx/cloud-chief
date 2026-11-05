@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Heading, Link as TextLink, Text } from "@radix-ui/themes";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { authClient } from "./auth-client";
 import { useCopy } from "./copy";
 import {
@@ -73,12 +73,13 @@ export function RecoveryPage() {
   );
 }
 export function ResetPage() {
+  const navigate = useNavigate();
   const { copy } = useCopy();
   const [token] = useState(
     () => new URLSearchParams(location.search).get("token") ?? "",
   );
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+
   const [unknown, setUnknown] = useState(false);
   const [invalid, setInvalid] = useState(!token);
   const [message, setMessage] = useState("");
@@ -105,7 +106,7 @@ export function ResetPage() {
         <form
           onSubmit={async (event) => {
             event.preventDefault();
-            if (busy || done || unknown) return;
+            if (busy || unknown) return;
             const form = event.currentTarget;
             const newPassword = String(new FormData(form).get("newPassword"));
             setBusy(true);
@@ -135,8 +136,7 @@ export function ResetPage() {
                 }
               } else if (result.data?.status) {
                 form.reset();
-                setDone(true);
-                setMessage(copy.resetSuccess);
+                navigate("/sign-in?reason=password-reset", { replace: true });
               } else {
                 setUnknown(true);
                 setMessage(copy.unknown);
@@ -150,7 +150,7 @@ export function ResetPage() {
             if (active.current) setBusy(false);
           }}
         >
-          <fieldset disabled={busy || done || unknown}>
+          <fieldset disabled={busy || unknown}>
             <PasswordFields />
             <Button className="primary" type="submit" size="3">
               <Pending busy={busy}>
@@ -158,7 +158,7 @@ export function ResetPage() {
               </Pending>
             </Button>
           </fieldset>
-          <Feedback message={message} success={done} />
+          <Feedback message={message} />
         </form>
       )}
       <BackToLogin />
@@ -166,22 +166,27 @@ export function ResetPage() {
   );
 }
 export function ChangePasswordPage() {
+  const navigate = useNavigate();
   const { copy } = useCopy();
   const { data: session, isPending, error } = authClient.useSession();
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const [message, setMessage] = useState("");
-  const [success, setSuccess] = useState(false);
   const active = usePageLifetime();
+  const [account, setAccount] = useState<{ id: string; email: string } | null>(
+    null,
+  );
   if (isPending) return <Text role="status">{copy.working}</Text>;
   if (error) return <Feedback message={copy.loadingFailed} />;
-  if (!session)
+  if (!session && !busy && !unknown)
     return (
       <Navigate
         to={`/sign-in?${new URLSearchParams({ next: passwordPath })}`}
         replace
       />
     );
+  const user = session?.user ?? account;
+  if (!user) return <Text role="status">{copy.working}</Text>;
   return (
     <>
       <Heading as="h1" size="7">
@@ -191,7 +196,7 @@ export function ChangePasswordPage() {
         {copy.description}
       </Text>
       <Text as="p" size="2" className="account-email">
-        {session.user.email}
+        {user.email}
       </Text>
       <form
         onSubmit={async (event) => {
@@ -202,17 +207,17 @@ export function ChangePasswordPage() {
           const submission = {
             currentPassword: String(values.get("currentPassword")),
             newPassword: String(values.get("newPassword")),
-            revokeOtherSessions: values.has("revokeOtherSessions"),
+            revokeOtherSessions: false,
           };
+          setAccount(user);
           setBusy(true);
-          setSuccess(false);
           setMessage("");
           try {
             const current = await authClient.getSession({
               query: { disableCookieCache: true },
             });
             if (!active.current) return;
-            if (current.error || current.data?.user.id !== session.user.id) {
+            if (current.error || current.data?.user.id !== user.id) {
               setMessage(
                 current.error && current.error.status !== 401
                   ? copy.loadingFailed
@@ -224,7 +229,8 @@ export function ChangePasswordPage() {
             const result = await authClient.changePassword(submission);
             if (!active.current) return;
             if (result.error) {
-              if (result.error.status === 401) setMessage(copy.expired);
+              if ([401, 409].includes(result.error.status))
+                setMessage(copy.expired);
               else if ([400, 403, 429].includes(result.error.status))
                 setMessage(
                   result.error.code === "INVALID_PASSWORD"
@@ -237,12 +243,9 @@ export function ChangePasswordPage() {
                 setUnknown(true);
                 setMessage(copy.unknown);
               }
-            } else if (result.data?.user.id === session.user.id) {
+            } else if (result.data?.user.id === user.id) {
               form.reset();
-              setSuccess(true);
-              setMessage(
-                submission.revokeOtherSessions ? copy.revoked : copy.success,
-              );
+              navigate("/sign-in?reason=password-changed", { replace: true });
             } else {
               setUnknown(true);
               setMessage(copy.unknown);
@@ -264,15 +267,11 @@ export function ChangePasswordPage() {
             autoComplete="current-password"
           />
           <PasswordFields />
-          <label className="checkbox-label">
-            <input type="checkbox" name="revokeOtherSessions" />
-            <Text size="2">{copy.revoke}</Text>
-          </label>
           <Button className="primary" type="submit" size="3">
             <Pending busy={busy}>{busy ? copy.pending : copy.submit}</Pending>
           </Button>
         </fieldset>
-        <Feedback message={message} success={success} />
+        <Feedback message={message} />
       </form>
       {unknown && <BackToLogin />}
       <TextLink asChild size="2" className="back-link">

@@ -62,22 +62,6 @@ export class OAuthGrants {
     )
       throw invalidGrant();
   }
-  async revoke(userId: string): Promise<void> {
-    const revokedAt = Date.now();
-    await this.db.batch([
-      this.db
-        .prepare(
-          "INSERT INTO oauth_revocations(user_id,generation,revoked_at) VALUES(?,1,?) ON CONFLICT(user_id) DO UPDATE SET generation=generation+1,revoked_at=MAX(oauth_revocations.revoked_at,excluded.revoked_at)",
-        )
-        .bind(userId, revokedAt),
-      this.db
-        .prepare(
-          'UPDATE "oauthRefreshToken" SET revoked=? WHERE "userId"=? AND revoked IS NULL',
-        )
-        .bind(revokedAt, userId),
-      this.db.prepare('DELETE FROM "session" WHERE "userId"=?').bind(userId),
-    ]);
-  }
   async finishIssuance(
     original: GrantGeneration,
     refreshToken?: string,

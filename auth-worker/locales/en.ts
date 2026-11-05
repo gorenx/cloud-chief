@@ -1,16 +1,15 @@
 export const passwordEnglish = {
   title: "Change password",
-  description: "Enter your current password and choose a new password.",
+  description:
+    "Enter your current password and choose a new password. You will be signed out on all devices.",
   account: "Account",
   current: "Current password",
   next: "New password",
   confirm: "Confirm new password",
-  revoke: "Sign out other sessions",
   submit: "Change password",
   pending: "Changing password…",
-  success: "Your password has been changed.",
-  revoked:
-    "Your password has been changed. Other sessions have been signed out.",
+  success:
+    "Your password has been changed. Sign in again with your new password.",
   mismatch: "The new passwords do not match.",
   invalid: "The current password is incorrect. Check it and try again.",
   rejected: "The request was rejected. Check your entries and try again.",

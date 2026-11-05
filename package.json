@@ -17,5 +17,13 @@
     "test": "pnpm -r --if-present test",
     "dev:skill": "pnpm --filter skill-worker dev",
     "dev:skill-web": "pnpm --filter skill-web dev"
+  },
+  "pnpm": {
+    "overrides": {
+      "better-auth@1.6.23>zod": "4.6.6",
+      "@better-auth/core@1.6.23>zod": "4.6.6",
+      "@better-auth/oauth-provider@1.6.23>zod": "4.6.6",
+      "better-call@1.3.7>zod": "4.6.6"
+    }
   }
 }

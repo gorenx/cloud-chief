@@ -70,7 +70,7 @@ await writeFile(
   config,
   JSON.stringify({
     name: "auth-password-check",
-    main: path.join(project, "src/index.ts"),
+    main: path.join(project, "test/fixtures/fault-worker.ts"),
     compatibility_date: "2026-01-01",
     compatibility_flags: ["nodejs_compat"],
     vars: {
@@ -199,6 +199,163 @@ try {
   const secondSession = (await (await signIn(email, original)).json()) as {
     token: string;
   };
+  async function sessionValid(token: string) {
+    const response = await fetch(origin + "/api/session", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    return ((await response.json()) as { authenticated: boolean })
+      .authenticated;
+  }
+  for (const operation of [
+    "change-password",
+    "reset-password",
+    "reset-password-new-credential",
+  ]) {
+    for (const fault of ["before", "partial", "reply"]) {
+      const fixtureEmail = `atomic-${crypto.randomUUID()}@example.test`;
+      const previous = crypto.randomUUID();
+      const changed = crypto.randomUUID();
+      const headers = {
+        "content-type": "application/json",
+        origin,
+        "cf-connecting-ip": `192.0.2.${loginProbe++}`,
+      };
+      const created = await fetch(origin + "/api/auth/sign-up/email", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          name: "Atomic credential fixture",
+          email: fixtureEmail,
+          password: previous,
+        }),
+      });
+      assert.equal(created.status, 200);
+      const initial = (await created.json()) as { token: string };
+      let body: Record<string, unknown> = {
+        currentPassword: previous,
+        newPassword: changed,
+        revokeOtherSessions: true,
+      };
+      if (operation === "reset-password-new-credential") {
+        execFileSync(
+          "pnpm",
+          [
+            "exec",
+            "wrangler",
+            "d1",
+            "execute",
+            "verification",
+            "--local",
+            "--config",
+            config,
+            "--persist-to",
+            persist,
+            "--command",
+            `DELETE FROM account WHERE userId IN (SELECT id FROM user WHERE email='${fixtureEmail}')`,
+          ],
+          { cwd: project, stdio: "pipe" },
+        );
+      }
+      if (operation.startsWith("reset-password")) {
+        const count = deliveries.length;
+        assert.equal(
+          (
+            await fetch(origin + "/api/auth/request-password-reset", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                email: fixtureEmail,
+                redirectTo: origin + "/reset-password",
+              }),
+            })
+          ).status,
+          200,
+        );
+        for (
+          let attempts = 0;
+          deliveries.length === count && attempts < 100;
+          attempts++
+        )
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        const delivery = deliveries.find((item) =>
+          item.to.includes(fixtureEmail),
+        );
+        assert(delivery);
+        const url = delivery.text
+          .split("\n")
+          .find((line) => line.startsWith(origin));
+        assert(url);
+        const reset = await fetch(url, { redirect: "manual" });
+        const target = new URL(reset.headers.get("location")!, origin);
+        assert(target.searchParams.get("token"));
+        body = {
+          token: target.searchParams.get("token"),
+          newPassword: changed,
+        };
+      }
+      const result = await fetch(
+        origin +
+          "/api/auth/" +
+          (operation.startsWith("reset-password")
+            ? "reset-password"
+            : operation),
+        {
+          method: "POST",
+          headers: {
+            ...headers,
+            authorization: `Bearer ${initial.token}`,
+            "x-fixture-fault": fault,
+          },
+          body: JSON.stringify(body),
+        },
+      );
+      assert.equal(
+        result.status,
+        500,
+        `${operation}/${fault} must report an unconfirmed commit`,
+      );
+      const committed = fault === "reply";
+      assert.equal(
+        (await signIn(fixtureEmail, previous)).status,
+        committed || operation === "reset-password-new-credential" ? 401 : 200,
+        `${operation}/${fault}: previous credential follows the atomic result`,
+      );
+      assert.equal(
+        (await signIn(fixtureEmail, changed)).status,
+        committed ? 200 : 401,
+        `${operation}/${fault}: replacement credential follows the atomic result`,
+      );
+      assert.equal(
+        await sessionValid(initial.token),
+        !committed,
+        `${operation}/${fault}: sessions follow the same atomic result`,
+      );
+    }
+  }
+  // Reject oversized bodies and invalid collections before native schema expansion.
+  const oversized = await fetch(origin + "/api/auth/sign-up/email", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: JSON.stringify({
+      name: "Bounded fixture",
+      email: "large@example.test",
+      password: "x".repeat(2 * 1024 * 1024),
+    }),
+  });
+  assert.equal(oversized.status, 413);
+  const complex = await fetch(origin + "/api/auth/oauth2/register", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: JSON.stringify({ redirect_uris: Array(1024).fill("invalid") }),
+  });
+  assert.equal(complex.status, 400);
+  const rejection = await complex.text();
+  assert(
+    rejection.length < 1024,
+    "Collection rejection must not expand into thousands of validation errors",
+  );
+  assert(rejection.includes("TOO_MANY_ENTRIES"));
+  deliveries.length = 0;
   browser = await chromium.launch({ channel: "chrome", headless: true });
   const context = await browser.newContext({
     locale: "en-US",
@@ -247,15 +404,26 @@ try {
     true,
   );
   await confirmation.fill(replacement);
-  await page.locator('input[name="revokeOtherSessions"]').check();
+  assert.equal(
+    await page.locator('input[name="revokeOtherSessions"]').count(),
+    0,
+  );
   await submit.click();
   await page
     .getByText(
-      "Your password has been changed. Other sessions have been signed out.",
+      "Your password has been changed. Sign in again with your new password.",
     )
     .waitFor();
-  assert.equal(await current.inputValue(), "");
-  assert.equal(await next.inputValue(), "");
+  await page.waitForURL("**/sign-in?reason=password-changed");
+  assert.equal(await page.locator('input[name="password"]').inputValue(), "");
+  assert.equal(
+    await context
+      .cookies()
+      .then((cookies) =>
+        cookies.some((cookie) => cookie.name.includes("session_token")),
+      ),
+    false,
+  );
   assert.equal((await signIn(email, original)).status, 401);
   assert.equal((await signIn(email, replacement)).status, 200);
   const revoked = await fetch(origin + "/api/session", {
@@ -265,7 +433,12 @@ try {
     ((await revoked.json()) as { authenticated: boolean }).authenticated,
     false,
   );
-  await page.reload();
+  await page.goto(origin + "/change-password");
+  await page.waitForURL("**/sign-in?next=*");
+  await page.locator('input[name="email"]').fill(email);
+  await page.locator('input[name="password"]').fill(replacement);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL(origin + "/change-password");
   await page.getByRole("heading", { name: "Change password" }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
@@ -307,6 +480,11 @@ try {
   });
   const chinese = await chineseContext.newPage();
   await chinese.goto(origin + "/change-password");
+  await chinese.waitForURL("**/sign-in?next=*");
+  await chinese.locator('input[name="email"]').fill(email);
+  await chinese.locator('input[name="password"]').fill(third);
+  await chinese.locator('button[type="submit"]').click();
+  await chinese.waitForURL(origin + "/change-password");
   await chinese.getByRole("heading", { name: "修改密码" }).waitFor();
   const recoveryContext = await browser.newContext({
     locale: "en-US",
@@ -396,6 +574,7 @@ try {
   await recovery
     .getByText("Your password has been reset. Sign in with your new password.")
     .waitFor();
+  await recovery.waitForURL("**/sign-in?reason=password-reset");
   assert.equal((await signIn(email, third)).status, 401);
   assert.equal((await signIn(email, fourth)).status, 200);
   const resetRevoked = await fetch(origin + "/api/session", {
@@ -497,7 +676,7 @@ try {
     "Existing authentication flows must pass",
   );
   console.log(
-    "Password acceptance passed: signed-in changes, recovery email delivery, persistent rate limits after restart, frame protection, anonymous account privacy, reset without old password, single-use and expired links, session revocation, lost committed reply, localization, mobile layout and existing OAuth regression.",
+    "Password acceptance passed: atomic rollback before and during credential/revocation writes, lost storage replies, passwordless credential insertion, bounded bodies and collections, mandatory reauthentication, signed-in changes, recovery email delivery, persistent rate limits after restart, frame protection, anonymous account privacy, reset without old password, single-use and expired links, session revocation, lost committed reply, localization, mobile layout and existing OAuth regression.",
   );
   console.log(`Screenshots: ${directory}`);
 } finally {

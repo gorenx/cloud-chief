@@ -18,7 +18,7 @@
   "dependencies": {
     "@better-auth/oauth-provider": "1.6.23",
     "better-auth": "1.6.23",
-    "hono": "4.12.28",
+    "hono": "4.13.11",
     "jose": "6.2.3",
     "@better-auth/core": "1.6.23"
   },

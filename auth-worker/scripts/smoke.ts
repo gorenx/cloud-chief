@@ -470,8 +470,44 @@ try {
       400,
     );
     await json("/api/auth/sign-in/email", { body: { email, password } });
+    const changeCode = await anotherGrantCode();
+    const changeGrant = await json("/api/auth/oauth2/token", {
+      body: new URLSearchParams({ ...exchange, code: changeCode }).toString(),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    const changedPassword = randomBytes(24).toString("base64url");
+    const change = await json("/api/auth/change-password", {
+      body: {
+        currentPassword: password,
+        newPassword: changedPassword,
+        revokeOtherSessions: true,
+      },
+    });
+    assert.equal(
+      change.token,
+      null,
+      "Caller input must not create a replacement session",
+    );
+    password = changedPassword;
+    assert.equal((await json("/api/session")).authenticated, false);
+    await json(
+      "/api/auth/oauth2/token",
+      {
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: clientId,
+          refresh_token: changeGrant.refresh_token,
+        }).toString(),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+      },
+      400,
+    );
+    await json("/api/auth/sign-in/email", { body: { email, password } });
     console.log(
       "PASS: password recovery revokes OAuth refresh grants and sessions; new-password login succeeds",
+    );
+    console.log(
+      "PASS: password changes revoke active refresh grants and force reauthentication even when replacement-session input is requested",
     );
   }
   await json("/api/auth/sign-out", { body: {} });

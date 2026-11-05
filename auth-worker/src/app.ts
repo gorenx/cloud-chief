@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { bodyLimit } from "hono/body-limit";
+import { authInputPolicy } from "../contracts/http";
 import {
   createAuth,
   requireJwt,
@@ -37,6 +39,15 @@ export function createApp() {
     }),
   );
 
+  app.use(
+    "/api/*",
+    bodyLimit({
+      maxSize: authInputPolicy.bodyBytes,
+      onError: () =>
+        problem(413, "request_too_large", "The request body is too large."),
+    }),
+  );
+
   app.get("/api/info", (c) =>
     json({
       ok: true,
@@ -58,16 +69,20 @@ export function createApp() {
   );
 
   app.get("/health", (c) => c.text("ok"));
-  app.on(["GET", "POST"], "/api/auth/*", (c) => {
-    return createAuth(c.env, c.req.raw, c.executionCtx).handler(c.req.raw);
+  app.on(["GET", "POST"], "/api/auth/*", async (c) => {
+    return (await createAuth(c.env, c.req.raw, c.executionCtx)).handler(
+      c.req.raw,
+    );
   });
 
-  app.on(["GET", "POST"], "/.well-known/*", (c) => {
+  app.on(["GET", "POST"], "/.well-known/*", async (c) => {
     const url = new URL(c.req.url);
     if (url.pathname === "/.well-known/openid-configuration") {
       url.pathname = "/api/auth/.well-known/openid-configuration";
     }
-    return createAuth(c.env, c.req.raw).handler(new Request(url, c.req.raw));
+    return (await createAuth(c.env, c.req.raw)).handler(
+      new Request(url, c.req.raw),
+    );
   });
 
   app.get("/api/session", async (c) => {

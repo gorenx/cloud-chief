@@ -7,3 +7,5 @@
 Build the web app first. The browser check uses installed Google Chrome through Playwright; it creates private temporary configuration and cleans only its own processes. Tests do not prove production deployment, installed desktop integration or real skill execution.
 
 [intents.test.ts](intents.test.ts) checks account isolation, simultaneous tab records, legacy ownership and rejecting oversized files before allocation. Worker tests also cover publisher conflicts, native rate-limit propagation, malformed token classification, public reads excluding receipts, semantic-version aliases and skill identity across removal/reintroduction. The browser acceptance checks a second tab's queued intent survives original-operation reconciliation and remains cancellable.
+
+The browser archive regression selects a tiny malformed ZIP64 archive with a missing required extra field and requires a parser error within five seconds. It exercises the actual package-preparation worker and does not rely on its thirty-second termination fallback.

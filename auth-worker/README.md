@@ -211,7 +211,7 @@ The browser app lives in [web/](web/README.md), separately from [src/app.ts](src
 
 Pages: `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/change-password`, `/consent` and the account home `/`. Forgot-password links work without completing the sign-in form. Signed-in changes require the old password. Recovery links let the owner choose a new password without the old password.
 
-Better Auth owns reset tokens, 30-minute validity, single use and password rules. The Auth recovery hook atomically advances the grant checkpoint, revokes OAuth refresh grants and removes ordinary sessions. The UI keeps inputs on failure and blocks automatic repetition after an unknown password-write result. The native framework rate limiter uses D1 so its counters survive Worker restarts and are shared across instances. Previously issued JWTs retain their existing expiry. See [PASSWORDS.md](PASSWORDS.md) for state and failure contracts.
+Better Auth owns reset tokens, 30-minute validity, single use and password rules. The decorated native database adapter atomically commits password changes/resets, advances the grant checkpoint, revokes OAuth refresh grants and removes all ordinary sessions. Success clears authentication cookies and returns to sign-in. The UI keeps inputs on failure and blocks automatic repetition after an unknown password-write result. The native framework rate limiter uses D1 so its counters survive Worker restarts and are shared across instances. Previously issued JWTs retain their existing expiry. See [PASSWORDS.md](PASSWORDS.md) for state and failure contracts.
 
 [resend adapter](src/recovery-mail.ts) sends the framework-generated link through Resend with native fetch, bounded timeout and a token-digest idempotency key. Production needs `RESEND_API_KEY` as a Worker Secret and `MAIL_FROM` as a public setting. `RESEND_API_URL` accepts only an isolated loopback test endpoint when Auth is also loopback. The verified sender is `Impact <no-reply@mail.angoren.com>`; receiving is disabled and existing root-domain mail records remain unchanged. No key belongs in Vite variables.
 
@@ -221,7 +221,9 @@ Better Auth owns reset tokens, 30-minute validity, single use and password rules
 - [contracts/README.md](contracts/README.md): shared pure password limits and paths.
 - [locales/README.md](locales/README.md): English/Chinese page and email resources.
 - [test/README.md](test/README.md): isolated Worker/D1, controlled mail transport and real Chrome acceptance.
-- [src/oauth-grants.ts](src/oauth-grants.ts): recovery revocation batch, monotonic grant checkpoint and native request-scoped issuance guard.
+- [src/password-credentials.ts](src/password-credentials.ts): native adapter decoration, atomic D1 credential/revocation commits, expected-hash comparison and late session issuance rejection.
+- [src/request-policy.ts](src/request-policy.ts): native pre-validation collection limits, mandatory reauthentication and successful-mutation cookie cleanup.
+- [src/oauth-grants.ts](src/oauth-grants.ts): monotonic grant checkpoint reads and native request-scoped issuance guard.
 - [migrations/0002_rate_limit.sql](migrations/0002_rate_limit.sql): native framework rate-limit rows.
 - [migrations/0003_oauth_revocations.sql](migrations/0003_oauth_revocations.sql): per-user recovery generation and timestamp.
 - [scripts/smoke.ts](scripts/smoke.ts): existing protocol smoke migrated to TypeScript and real React-page login/consent. It creates a test user, deletes its OAuth client and revokes its sessions. The test user record remains for isolated database cleanup.

@@ -252,6 +252,35 @@ try {
   await page
     .getByRole("button", { name: "Publish package", exact: true })
     .click();
+  // A tiny ZIP64 size sentinel without its required extra field used to loop.
+  const end = Buffer.from(zip.subarray(zip.length - 22));
+  const central = end.readUInt32LE(16);
+  const zip64End = Buffer.alloc(56);
+  zip64End.writeUInt32LE(0x06064b50, 0);
+  zip64End.writeBigUInt64LE(44n, 4);
+  zip64End.writeBigUInt64LE(1n, 24);
+  zip64End.writeBigUInt64LE(1n, 32);
+  zip64End.writeBigUInt64LE(BigInt(end.readUInt32LE(12)), 40);
+  zip64End.writeBigUInt64LE(BigInt(central), 48);
+  const locator = Buffer.alloc(20);
+  locator.writeUInt32LE(0x07064b50, 0);
+  locator.writeBigUInt64LE(BigInt(zip.length - 22), 8);
+  locator.writeUInt32LE(1, 16);
+  const malformed = Buffer.concat([
+    Buffer.from(zip.subarray(0, zip.length - 22)),
+    zip64End,
+    locator,
+    end,
+  ]);
+  malformed.writeUInt32LE(0xffffffff, central + 20);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "malformed-zip64.zip",
+    mimeType: "application/zip",
+    buffer: malformed,
+  });
+  await page
+    .getByText("invalid zip data", { exact: true })
+    .waitFor({ timeout: 5000 });
   const secretArchive = fflate.zipSync({
     "grounded-writing/SKILL.md": skill,
     ".env.production": new TextEncoder().encode("PLACEHOLDER=fixture"),

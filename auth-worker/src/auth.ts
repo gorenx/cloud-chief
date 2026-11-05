@@ -4,7 +4,10 @@ import {
   oauthRecoveryGuard,
 } from "./oauth-grants";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { getAdapter } from "better-auth/db/adapter";
+import { passwordCredentials } from "./password-credentials";
+import { requestPolicy, resetEndpoint } from "./request-policy";
 import { bearer, jwt } from "better-auth/plugins";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { baseURL, isEnabled, trustedOrigins } from "./config";
@@ -13,7 +16,7 @@ import type { AppContext, AuthSession, Env } from "./types";
 import { passwordPolicy, recoveryPolicy } from "../contracts/passwords";
 import { recoveryEnabled, sendRecoveryMail } from "./recovery-mail";
 
-export function createAuth(
+export async function createAuth(
   env: Env,
   request: Request,
   execution?: Pick<ExecutionContext, "waitUntil">,
@@ -22,7 +25,7 @@ export function createAuth(
   const oauthStrict = isEnabled(env.OAUTH_STRICT);
   const grants = new OAuthGrants(env.DB);
 
-  return betterAuth({
+  const options = {
     appName: env.APP_NAME?.trim() || "Auth Worker",
     baseURL: issuer,
     basePath: "/api/auth",
@@ -47,7 +50,6 @@ export function createAuth(
       maxPasswordLength: passwordPolicy.maxLength,
       resetPasswordTokenExpiresIn: recoveryPolicy.tokenSeconds,
       revokeSessionsOnPasswordReset: false,
-      onPasswordReset: async ({ user }) => grants.revoke(user.id),
       ...(recoveryEnabled(env)
         ? {
             sendResetPassword: async ({
@@ -72,6 +74,7 @@ export function createAuth(
     },
     socialProviders: socialProviders(env),
     plugins: [
+      requestPolicy(),
       bearer(),
       jwt({
         disableSettingJwtHeader: oauthStrict,
@@ -92,13 +95,19 @@ export function createAuth(
       }),
       oauthRecoveryGuard(grants),
     ],
-  });
+  } satisfies BetterAuthOptions;
+  const adapter = passwordCredentials(
+    await getAdapter(options),
+    env.DB,
+    new URL(request.url).pathname === `/api/auth${resetEndpoint}`,
+  );
+  return betterAuth({ ...options, database: () => adapter });
 }
 
 export async function sessionFromRequest(
   c: AppContext,
 ): Promise<AuthSession | null> {
-  const auth = createAuth(c.env, c.req.raw);
+  const auth = await createAuth(c.env, c.req.raw);
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   return (session as AuthSession | null) ?? null;
 }
@@ -155,7 +164,7 @@ async function verifyJwt(
 
   let publicKeys;
   try {
-    publicKeys = await createAuth(c.env, c.req.raw).api.getJwks();
+    publicKeys = await (await createAuth(c.env, c.req.raw)).api.getJwks();
   } catch {
     return problem(
       503,
