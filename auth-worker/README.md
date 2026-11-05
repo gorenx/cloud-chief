@@ -9,7 +9,8 @@ This Worker provides:
 - JWT issuing and JWKS verification
 - OAuth Provider endpoints
 - Optional Google/GitHub social login
-- Minimal fallback sign-in, sign-up, and OAuth consent pages
+- React/Vite account pages built with Radix Themes and the official Better Auth client
+- Signed-in password changes and email recovery through the existing Better Auth endpoints
 
 ## Setup
 
@@ -204,27 +205,34 @@ The OAuth consent page is:
 
 That page is used when an OAuth client asks the user to approve access.
 
-## Built-In Pages
+## Account web and password recovery
 
-The Worker includes minimal fallback pages:
+The browser app lives in [web/](web/README.md), separately from [src/app.ts](src/app.ts) routing and [src/auth.ts](src/auth.ts) business authentication. Vite compiles static assets; Cloudflare Workers Static Assets serves them on the same origin as `/api/auth/*`. API, discovery and health routes execute first; unknown API paths return JSON 404 rather than the SPA. `/api/info` exposes the service description.
 
-```txt
-/sign-in
-/sign-up
-/consent
-```
+Pages: `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/change-password`, `/consent` and the account home `/`. Forgot-password links work without completing the sign-in form. Signed-in changes require the old password. Recovery links let the owner choose a new password without the old password.
 
-These pages are optional.
+Better Auth owns reset tokens, 30-minute validity, single use, password rules and revocation of existing sessions after reset. The UI keeps inputs on failure and blocks automatic repetition after an unknown password-write result. The native framework rate limiter is enabled; its default in-memory storage is per isolate, not a distributed mail quota. Previously issued JWTs retain their existing expiry. See [PASSWORDS.md](PASSWORDS.md) for state and failure contracts.
 
-Use them when:
+[resend adapter](src/recovery-mail.ts) sends the framework-generated link through Resend with native fetch, bounded timeout and a token-digest idempotency key. Production needs `RESEND_API_KEY` as a Worker Secret and `MAIL_FROM` as a public setting. `RESEND_API_URL` accepts only an isolated loopback test endpoint when Auth is also loopback. The verified sender is `Impact <no-reply@mail.angoren.com>`; receiving is disabled and existing root-domain mail records remain unchanged. No key belongs in Vite variables.
 
-- You want a quick login/register UI without building one in the app
-- OAuth Provider flow needs a login or consent page
-- You want a simple manual test surface
+### Source index
 
-You can ignore `/sign-in` and `/sign-up` if your app has its own UI. In that case, call `/api/auth/*` directly from your app.
+- [web/README.md](web/README.md): React routes, forms, styled components and build configuration.
+- [contracts/README.md](contracts/README.md): shared pure password limits and paths.
+- [locales/README.md](locales/README.md): English/Chinese page and email resources.
+- [test/README.md](test/README.md): isolated Worker/D1, controlled mail transport and real Chrome acceptance.
+- [scripts/smoke.ts](scripts/smoke.ts): existing protocol smoke migrated to TypeScript and real React-page login/consent. It creates a test user, deletes its OAuth client and revokes its sessions. The test user record remains for isolated database cleanup.
+- [wrangler.toml](wrangler.toml), [wrangler.production.toml](wrangler.production.toml): local and production bindings, public settings and static assets.
 
-Keep `/consent` or replace it with your own consent UI if you use OAuth Provider flows.
+## Verification — 2026-11-05
+
+Type checks cover Worker, browser and acceptance scripts. Build passed with a 2,524.73 KiB Worker bundle (407.51 KiB gzip), 49 ms measured Cloudflare startup, browser JS 318.93 kB (102.29 kB gzip), and Radix/browser CSS 697.02 kB (82.63 kB gzip). These are observed artifacts, not performance thresholds.
+
+Isolated real Chrome, local Worker/D1 and controlled email provider acceptance passed signed-in changes, incorrect current passwords, retained inputs, confirmation, session revocation, lost committed replies, English/Chinese copy, 390px layout, anonymous account privacy, delivered reset links, reset without the old password, old/new password login, consumed/expired links and the native rate limiter. The existing session/JWT/JWKS/discovery/CORS and actual OAuth PKCE login/consent/code replay/refresh/revocation regression also passed. Artifacts: ignored `dist/password-check/83fca0a2-40bc-4e89-b9e6-03e2f4821a20/`. Skill's 13 runtime tests and separate real local browser publication/download acceptance also passed after the shared Auth changes.
+
+Production version `90a6c2bb-7afc-4590-b974-3fca5a364feb` is active at 100% on [auth.angoren.com](https://auth.angoren.com). Existing D1, Auth issuer, JWKS key and stored secrets were preserved; no migration or signing-key rotation was required. Cloudflare confirms `RESEND_API_KEY` remains a `secret_text` binding and `MAIL_FROM` is configured. The verified Resend domain is `mail.angoren.com`; the key itself and its Resend permission scope were not read.
+
+Read-only production checks passed health, recovery/reset pages and `/api/info` (200), unknown API JSON 404, no-store/no-referrer recovery headers, the original JWKS key, Chinese login/recovery/reset-link errors, anonymous change-password return through sign-in, and Skill's recovery redirect. Real Chrome recorded no page errors or horizontal overflow at 390px. Screenshots and check summary: ignored `../skill-worker/dist/live-auth/`. No real account password was changed and no production reset email was requested during acceptance; actual inbox delivery and the owner's password reset remain user-driven.
 
 ## Social Login
 
@@ -275,17 +283,19 @@ pnpm --filter cloud-chief-auth-worker deploy
 
 ```txt
 auth-worker/
+  web/         # React/Vite account UI
+  contracts/   # pure password values
+  locales/     # English and Chinese resources
   migrations/0001_better_auth.sql
   src/
     index.ts   # Worker entry
     app.ts     # Hono routes
     auth.ts    # Better Auth config, session, JWT middleware
     config.ts  # URL, origin, env helpers
-    pages.ts   # fallback HTML pages
     http.ts    # response helpers
     types.ts   # shared types
 ```
 
 ## API Reference and Smoke Test
 
-See the [Chinese API reference](../doc/auth-worker-api.zh-CN.md) for credential types, OAuth parameters, deployment validation, and test data cleanup. With the local Worker running, use `pnpm --filter cloud-chief-auth-worker test:smoke`; set `AUTH_BASE_URL` to test a deployed instance. The smoke test creates a user, deletes its OAuth client, and revokes its sessions. The user record remains for database cleanup.
+See the [Chinese API reference](../doc/auth-worker-api.zh-CN.md) for credential types, OAuth parameters, deployment validation, and test data cleanup. Build `auth-web` first. With the local Worker running, use `pnpm --filter cloud-chief-auth-worker test:smoke`; set `AUTH_BASE_URL` to test a deployed instance. The smoke test creates a user, deletes its OAuth client, and revokes its sessions. The user record remains for database cleanup.

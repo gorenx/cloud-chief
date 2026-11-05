@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "pnpm --filter auth-web build && wrangler deploy --config wrangler.production.toml",
     "db:create": "wrangler d1 create cloud-chief-auth",
     "db:migrate:local": "wrangler d1 migrations apply cloud-chief-auth --local",
     "db:migrate:remote": "wrangler d1 migrations apply cloud-chief-auth --remote",
-    "typecheck": "tsc --noEmit",
-    "test:smoke": "node scripts/smoke.mjs"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && pnpm --filter auth-web typecheck",
+    "test:smoke": "tsx scripts/smoke.ts",
+    "test:password": "tsx test/password.acceptance.ts",
+    "build": "pnpm --filter auth-web build && wrangler deploy --dry-run --outdir dist/worker"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "^1.0.18",
@@ -19,8 +21,11 @@
     "jose": "^6.2.3"
   },
   "devDependencies": {
+    "playwright": "1.64.0",
+    "tsx": "4.23.0",
     "@cloudflare/workers-types": "^4.20260617.1",
     "typescript": "^6.0.3",
-    "wrangler": "^4.101.0"
+    "wrangler": "^4.101.0",
+    "@types/node": "24.13.3"
   }
 }

@@ -84,6 +84,7 @@ The repository currently integrates Cloudflare, Supabase, and RevenueCat, with d
 | [`worker-revenuecat/`](worker-revenuecat/README.md) | RevenueCat reads, webhooks, and entitlement sync |
 | [`auth-worker/`](auth-worker/README.md) | Better Auth and D1 authentication service |
 | [`image-host-worker/`](image-host-worker/README.md) | R2 image hosting control plane with presigned URLs |
+| [`skill-worker/`](skill-worker/README.md) | Official skill distribution with private R2, D1 and a same-origin web publisher |
 | [`wren-supabase/`](wren-supabase/README.md) | Supabase migrations, RLS, and quota RPCs |
 | [`packages/gateway-core/`](packages/gateway-core/) | Shared AI quota and RevenueCat entitlement logic |
 | [`admin/docs/`](admin/docs/README.md) | Admin architecture, data sources, and API |

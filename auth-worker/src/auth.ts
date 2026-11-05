@@ -5,8 +5,14 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 import { baseURL, isEnabled, trustedOrigins } from "./config";
 import { problem } from "./http";
 import type { AppContext, AuthSession, Env } from "./types";
+import { passwordPolicy, recoveryPolicy } from "../contracts/passwords";
+import { recoveryEnabled, sendRecoveryMail } from "./recovery-mail";
 
-export function createAuth(env: Env, request: Request) {
+export function createAuth(
+  env: Env,
+  request: Request,
+  execution?: Pick<ExecutionContext, "waitUntil">,
+) {
   const issuer = baseURL(env, request);
   const oauthStrict = isEnabled(env.OAUTH_STRICT);
 
@@ -16,10 +22,46 @@ export function createAuth(env: Env, request: Request) {
     basePath: "/api/auth",
     secret: env.BETTER_AUTH_SECRET,
     database: env.DB,
+    rateLimit: { enabled: true },
     trustedOrigins: trustedOrigins(env, request),
     disabledPaths: oauthStrict ? ["/token"] : [],
+    advanced: {
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+      ...(execution
+        ? {
+            backgroundTasks: {
+              handler: (task: Promise<unknown>) => execution.waitUntil(task),
+            },
+          }
+        : {}),
+    },
     emailAndPassword: {
       enabled: true,
+      minPasswordLength: passwordPolicy.minLength,
+      maxPasswordLength: passwordPolicy.maxLength,
+      resetPasswordTokenExpiresIn: recoveryPolicy.tokenSeconds,
+      revokeSessionsOnPasswordReset: true,
+      ...(recoveryEnabled(env)
+        ? {
+            sendResetPassword: async ({
+              user,
+              url,
+              token,
+            }: {
+              user: { email: string };
+              url: string;
+              token: string;
+            }) => {
+              try {
+                await sendRecoveryMail(env, request, user.email, url, token);
+              } catch {
+                console.error(
+                  "Recovery email delivery could not be confirmed.",
+                );
+              }
+            },
+          }
+        : {}),
     },
     socialProviders: socialProviders(env),
     plugins: [
@@ -44,7 +86,9 @@ export function createAuth(env: Env, request: Request) {
   });
 }
 
-export async function sessionFromRequest(c: AppContext): Promise<AuthSession | null> {
+export async function sessionFromRequest(
+  c: AppContext,
+): Promise<AuthSession | null> {
   const auth = createAuth(c.env, c.req.raw);
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   return (session as AuthSession | null) ?? null;
@@ -53,7 +97,11 @@ export async function sessionFromRequest(c: AppContext): Promise<AuthSession | n
 export async function requireSession(c: AppContext, next: () => Promise<void>) {
   const session = await sessionFromRequest(c);
   if (!session) {
-    return problem(401, "unauthorized", "missing or invalid Better Auth session");
+    return problem(
+      401,
+      "unauthorized",
+      "missing or invalid Better Auth session",
+    );
   }
   c.set("session", session);
   await next();
@@ -67,7 +115,8 @@ export async function requireJwt(c: AppContext, next: () => Promise<void>) {
 }
 
 function socialProviders(env: Env) {
-  const providers: Record<string, { clientId: string; clientSecret: string }> = {};
+  const providers: Record<string, { clientId: string; clientSecret: string }> =
+    {};
   if (env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()) {
     providers.google = {
       clientId: env.GOOGLE_CLIENT_ID.trim(),
@@ -89,7 +138,9 @@ function bearerToken(request: Request): string | null {
   return match?.[1]?.trim() || null;
 }
 
-async function verifyJwt(c: AppContext): Promise<Record<string, unknown> | Response> {
+async function verifyJwt(
+  c: AppContext,
+): Promise<Record<string, unknown> | Response> {
   const token = bearerToken(c.req.raw);
   if (!token) return problem(401, "unauthorized", "missing bearer JWT");
 
@@ -103,6 +154,10 @@ async function verifyJwt(c: AppContext): Promise<Record<string, unknown> | Respo
     });
     return payload as Record<string, unknown>;
   } catch (error) {
-    return problem(401, "invalid_jwt", error instanceof Error ? error.message : String(error));
+    return problem(
+      401,
+      "invalid_jwt",
+      error instanceof Error ? error.message : String(error),
+    );
   }
 }

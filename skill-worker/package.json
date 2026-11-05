@@ -1,0 +1,33 @@
+{
+  "name": "skill-worker",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "pnpm --dir web build && wrangler deploy --dry-run --outdir dist/worker",
+    "deploy": "pnpm --dir web build && wrangler deploy --config wrangler.production.toml",
+    "typecheck": "tsc --noEmit && pnpm --dir web typecheck",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply skill --local",
+    "db:migrate:remote": "wrangler d1 migrations apply skill --remote --config wrangler.production.toml",
+    "test:browser": "tsx test/browser.acceptance.ts"
+  },
+  "dependencies": {
+    "hono": "4.12.28",
+    "jose": "6.2.3",
+    "zod": "4.4.3",
+    "semver": "7.8.5"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.16.20",
+    "@cloudflare/workers-types": "4.20260702.1",
+    "@types/node": "24.13.3",
+    "@types/semver": "7.7.1",
+    "typescript": "6.0.3",
+    "vitest": "4.1.10",
+    "wrangler": "4.107.1",
+    "playwright": "1.64.0",
+    "tsx": "4.23.0"
+  }
+}

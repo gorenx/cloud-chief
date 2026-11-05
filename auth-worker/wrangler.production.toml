@@ -1,0 +1,29 @@
+name = "cloud-chief-auth-worker"
+main = "src/index.ts"
+account_id = "b3838716ec9751a9294f72ae81d4eba3"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = true
+routes = [{ pattern = "auth.angoren.com", custom_domain = true }]
+
+[vars]
+APP_NAME = "Cloud Chief Auth"
+BETTER_AUTH_URL = "https://auth.angoren.com"
+FRONTEND_URL = "http://localhost:5173"
+TRUSTED_ORIGINS = "http://localhost:5173,http://localhost:8790"
+OAUTH_STRICT = "false"
+GOOGLE_CLIENT_ID = ""
+GITHUB_CLIENT_ID = ""
+MAIL_FROM = "Impact <no-reply@mail.angoren.com>"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cloud-chief-auth"
+database_id = "4ec621ce-d402-4beb-9765-841c82fc1c50"
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true

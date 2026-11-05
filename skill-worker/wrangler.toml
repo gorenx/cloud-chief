@@ -1,0 +1,33 @@
+name = "skill-worker"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[dev]
+port = 8792
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[vars]
+# Configure the existing auth-worker origin, issuer, audience and JWKS URL.
+# No cloud resource or production address is created by this configuration.
+AUTH_BASE_URL = "http://127.0.0.1:8790"
+AUTH_JWT_ISSUER = "http://127.0.0.1:8790"
+AUTH_JWT_AUDIENCE = "http://127.0.0.1:8790"
+AUTH_JWKS_URL = "http://127.0.0.1:8790/api/auth/jwks"
+PUBLISHER_SUBS = ""
+WEB_ORIGIN = "http://127.0.0.1:5174"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "skill"
+# Replace this local-development placeholder before deployment.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "skill"

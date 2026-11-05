@@ -84,6 +84,7 @@ Cloud Chief 是面向一人公司（One-Person Company，OPC）项目的本地�
 | [`worker-revenuecat/`](worker-revenuecat/README.zh-CN.md) | RevenueCat 查询、Webhook 和权益同步 |
 | [`auth-worker/`](auth-worker/README.zh-CN.md) | 基于 Better Auth 和 D1 的认证服务 |
 | [`image-host-worker/`](image-host-worker/README.zh-CN.md) | 基于 R2 预签名 URL 的图床控制面 |
+| [`skill-worker/`](skill-worker/README.md) | 官方技能分发、私有 R2、D1 与独立 Web 发布管理端 |
 | [`wren-supabase/`](wren-supabase/README.zh-CN.md) | Supabase migration、RLS 和配额 RPC |
 | [`packages/gateway-core/`](packages/gateway-core/) | AI 配额与 RevenueCat 权益的共享逻辑 |
 | [`admin/docs/`](admin/docs/README.zh-CN.md) | Admin 架构、数据来源和 API |

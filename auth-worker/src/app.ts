@@ -1,10 +1,15 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { createAuth, requireJwt, requireSession, sessionFromRequest } from "./auth";
+import {
+  createAuth,
+  requireJwt,
+  requireSession,
+  sessionFromRequest,
+} from "./auth";
 import { appName, corsOrigin } from "./config";
 import { json, problem } from "./http";
-import { consentPage, signInPage, signUpPage } from "./pages";
 import type { AppBindings } from "./types";
+import { passwordPath, recoveryPaths } from "../contracts/passwords";
 
 export function createApp() {
   const app = new Hono<AppBindings>();
@@ -21,7 +26,7 @@ export function createApp() {
     }),
   );
 
-  app.get("/", (c) =>
+  app.get("/api/info", (c) =>
     json({
       ok: true,
       service: appName(c.env),
@@ -29,6 +34,8 @@ export function createApp() {
       endpoints: {
         signInPage: "/sign-in",
         signUpPage: "/sign-up",
+        changePasswordPage: passwordPath,
+        recoveryPage: recoveryPaths.request,
         betterAuth: "/api/auth/*",
         session: "/api/session",
         jwtProtected: "/api/protected/jwt",
@@ -40,12 +47,8 @@ export function createApp() {
   );
 
   app.get("/health", (c) => c.text("ok"));
-  app.get("/sign-in", signInPage);
-  app.get("/sign-up", signUpPage);
-  app.get("/consent", consentPage);
-
   app.on(["GET", "POST"], "/api/auth/*", (c) => {
-    return createAuth(c.env, c.req.raw).handler(c.req.raw);
+    return createAuth(c.env, c.req.raw, c.executionCtx).handler(c.req.raw);
   });
 
   app.on(["GET", "POST"], "/.well-known/*", (c) => {
@@ -77,6 +80,21 @@ export function createApp() {
     });
   });
 
+  app.get("*", async (c) => {
+    const pathname = new URL(c.req.url).pathname;
+    if (
+      pathname === "/api" ||
+      pathname.startsWith("/api/") ||
+      pathname.startsWith("/.well-known/")
+    )
+      return problem(404, "not_found");
+    const response = await c.env.ASSETS.fetch(c.req.raw);
+    const headers = new Headers(response.headers);
+    headers.set("referrer-policy", "no-referrer");
+    if (headers.get("content-type")?.includes("text/html"))
+      headers.set("cache-control", "no-store");
+    return new Response(response.body, { status: response.status, headers });
+  });
   app.notFound(() => problem(404, "not_found"));
 
   app.onError((error) => {

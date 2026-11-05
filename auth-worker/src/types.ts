@@ -2,6 +2,7 @@ import type { Context } from "hono";
 
 export type Env = {
   DB: D1Database;
+  ASSETS: Fetcher;
   APP_NAME?: string;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL?: string;
@@ -12,6 +13,9 @@ export type Env = {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
+  RESEND_API_URL?: string;
 };
 
 export type AuthSession = {

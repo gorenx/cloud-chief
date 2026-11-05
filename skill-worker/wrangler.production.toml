@@ -1,0 +1,31 @@
+name = "skill-worker"
+main = "src/index.ts"
+account_id = "b3838716ec9751a9294f72ae81d4eba3"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "skills.angoren.com", custom_domain = true }]
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[vars]
+AUTH_BASE_URL = "https://auth.angoren.com"
+AUTH_JWT_ISSUER = "https://auth.angoren.com"
+AUTH_JWT_AUDIENCE = "https://auth.angoren.com"
+AUTH_JWKS_URL = "https://auth.angoren.com/api/auth/jwks"
+PUBLISHER_SUBS = "hKZ2DbuNIP9QPKhQlJWVL7YG27oKfMQQ,HJMXSvJHwj0FRPNSKOAzSorCDVks2RwZ"
+WEB_ORIGIN = "https://skills.angoren.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "skill"
+database_id = "0bc6c3c9-6eb6-4b49-9113-1d55325e14b8"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "skill"

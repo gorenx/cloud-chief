@@ -25,3 +25,9 @@ database_id = "4ec621ce-d402-4beb-9765-841c82fc1c50"
 #   npx wrangler secret put BETTER_AUTH_SECRET
 #   npx wrangler secret put GOOGLE_CLIENT_SECRET
 #   npx wrangler secret put GITHUB_CLIENT_SECRET
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
