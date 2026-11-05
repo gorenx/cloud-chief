@@ -1,8 +1,11 @@
 import { gte } from "semver";
-import type { Snapshot } from "../contracts/skills";
+import type { CatalogSnapshot } from "../contracts/skills";
 import { ids, policy, version } from "../contracts/skills";
 import { insist, Problem, sha256 } from "../http/problems";
-export async function listCatalog(snapshot: Snapshot, params: URLSearchParams) {
+export async function listCatalog(
+  snapshot: CatalogSnapshot,
+  params: URLSearchParams,
+) {
   const q = (params.get("q") ?? "").trim().toLowerCase();
   const category = params.get("category") ?? "";
   insist(
@@ -92,7 +95,7 @@ export async function listCatalog(snapshot: Snapshot, params: URLSearchParams) {
         : null,
   };
 }
-export function publicPackage(snapshot: Snapshot, id: string) {
+export function publicPackage(snapshot: CatalogSnapshot, id: string) {
   const pkg = snapshot.packages.find((p) => p.id === id);
   insist(pkg, 404, "package_not_found", "The package was not found.");
   insist(pkg.listed, 410, "package_unlisted", "This package is not listed.");

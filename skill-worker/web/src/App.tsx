@@ -13,7 +13,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
-  operationSchema,
   type Operation,
   type OperationRequest,
   type SkillPackage,
@@ -22,15 +21,13 @@ import { api, ApiError, operations, type Catalog } from "./api";
 import { PublishForm } from "./PublishForm";
 import { preparePackage } from "./prepare-package";
 
-const intentKey = "skill-worker.publication-intent";
-function retainedIntent(): OperationRequest | null {
-  try {
-    const value = localStorage.getItem(intentKey);
-    return value ? operationSchema.parse(JSON.parse(value)) : null;
-  } catch {
-    return null;
-  }
-}
+import {
+  forgetIntent,
+  migrateIntent,
+  pendingIntent,
+  pendingIntents,
+  rememberIntent,
+} from "./intents";
 function date(value: string) {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -54,9 +51,11 @@ export function App() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [intent, setIntent] = useState<OperationRequest | null>(retainedIntent);
+  const [intent, setIntent] = useState<OperationRequest | null>(null);
   const [receipt, setReceipt] = useState<Operation | null>(null);
   const queryGeneration = useRef(0);
+  // Owns submission exclusion; busy is its React presentation state.
+  const actionPending = useRef(false);
   const refresh = useCallback(async () => {
     const generation = ++queryGeneration.current;
     setLoading(true);
@@ -72,7 +71,14 @@ export function App() {
     } catch (e) {
       if (generation === queryGeneration.current) {
         setError((e as Error).message);
-        if (e instanceof ApiError && e.status === 401) setSession(null);
+        if (
+          e instanceof ApiError &&
+          (e.status === 401 || e.code === "publisher_changed")
+        ) {
+          queryGeneration.current++;
+          setSession(null);
+          setCatalog(null);
+        }
       }
     } finally {
       if (generation === queryGeneration.current) setLoading(false);
@@ -99,18 +105,55 @@ export function App() {
       queryGeneration.current++;
     };
   }, [refresh]);
+  useEffect(() => {
+    if (!session) {
+      setIntent(null);
+      setReceipt(null);
+      return;
+    }
+    try {
+      if (catalog)
+        migrateIntent(localStorage, session.subject, catalog.operations);
+    } catch {
+      setError(
+        "Browser storage is unavailable. Allow site storage to recover the original operation.",
+      );
+    }
+    const synchronize = () => {
+      try {
+        const pending = pendingIntents(localStorage, session.subject);
+        setIntent((current) =>
+          pending.some(
+            (request) => request.operationId === current?.operationId,
+          )
+            ? current
+            : (pending[0] ?? null),
+        );
+      } catch {
+        setError(
+          "Browser storage is unavailable. Allow site storage to recover the original operation.",
+        );
+      }
+    };
+    synchronize();
+    window.addEventListener("storage", synchronize);
+    return () => window.removeEventListener("storage", synchronize);
+  }, [session?.subject, catalog]);
   function remember(request: OperationRequest) {
-    localStorage.setItem(intentKey, JSON.stringify(request));
+    if (!session) throw Error("Sign in before preparing a publication.");
+    rememberIntent(localStorage, session.subject, request);
     setIntent(request);
     setReceipt(null);
   }
-  function clearIntent() {
-    localStorage.removeItem(intentKey);
-    setIntent(null);
+  function clearIntent(operationId: string) {
+    if (!session) return;
+    forgetIntent(localStorage, session.subject, operationId);
+    setIntent(pendingIntent(localStorage, session.subject));
     setReceipt(null);
   }
   async function run(action: () => Promise<void>) {
-    if (busy) return;
+    if (actionPending.current) return;
+    actionPending.current = true;
     setBusy(true);
     setError("");
     setNotice("");
@@ -118,8 +161,16 @@ export function App() {
       await action();
     } catch (e) {
       setError((e as Error).message);
-      if (e instanceof ApiError && e.status === 401) setSession(null);
+      if (
+        e instanceof ApiError &&
+        (e.status === 401 || e.code === "publisher_changed")
+      ) {
+        queryGeneration.current++;
+        setSession(null);
+        setCatalog(null);
+      }
     } finally {
+      actionPending.current = false;
       setBusy(false);
     }
   }
@@ -130,7 +181,7 @@ export function App() {
       setReceipt(outcome);
       await refresh();
       if (outcome.state === "completed" || outcome.state === "cancelled") {
-        clearIntent();
+        clearIntent(intent.operationId);
         setNotice(
           outcome.state === "completed"
             ? "The original operation is complete. The published result has been retained."
@@ -142,18 +193,22 @@ export function App() {
   async function publish(request: OperationRequest, blob: Blob) {
     await run(async () => {
       remember(request);
-      let result = await operations.prepare(request);
+      let result = await operations.prepare(request, session!.subject);
       setReceipt(result);
       if (result.state === "prepared") {
-        result = await operations.upload(request.operationId, blob);
+        result = await operations.upload(
+          request.operationId,
+          blob,
+          session!.subject,
+        );
         setReceipt(result);
       }
       if (result.state !== "completed") {
-        result = await operations.commit(request.operationId);
+        result = await operations.commit(request.operationId, session!.subject);
         setReceipt(result);
       }
       if (result.state === "completed") {
-        clearIntent();
+        clearIntent(request.operationId);
         setPublishing(null);
         setNotice(
           "Release published. Its immutable package and publication receipt are retained.",
@@ -170,11 +225,11 @@ export function App() {
         current = await operations.inspect(intent.operationId);
       } catch (e) {
         if (e instanceof ApiError && e.status === 404)
-          current = await operations.prepare(intent);
+          current = await operations.prepare(intent, session!.subject);
         else throw e;
       }
       if (current.state === "cancelled") {
-        clearIntent();
+        clearIntent(intent.operationId);
         return;
       }
       if (current.state === "prepared" && intent.action === "publish_release") {
@@ -187,13 +242,17 @@ export function App() {
           throw Error(
             "This ZIP does not match the original prepared package. The original operation has been kept.",
           );
-        current = await operations.upload(intent.operationId, prepared.blob);
+        current = await operations.upload(
+          intent.operationId,
+          prepared.blob,
+          session!.subject,
+        );
       }
       if (current.state !== "completed")
-        current = await operations.commit(intent.operationId);
+        current = await operations.commit(intent.operationId, session!.subject);
       setReceipt(current);
       if (current.state === "completed") {
-        clearIntent();
+        clearIntent(intent.operationId);
         setPublishing(null);
         setNotice("The original operation completed successfully.");
         await refresh();
@@ -203,11 +262,14 @@ export function App() {
   async function change(request: OperationRequest) {
     await run(async () => {
       remember(request);
-      await operations.prepare(request);
-      const outcome = await operations.commit(request.operationId);
+      await operations.prepare(request, session!.subject);
+      const outcome = await operations.commit(
+        request.operationId,
+        session!.subject,
+      );
       setReceipt(outcome);
       if (outcome.state === "completed") {
-        clearIntent();
+        clearIntent(request.operationId);
         setNotice("Package settings updated.");
         await refresh();
       }
@@ -285,7 +347,9 @@ export function App() {
               <ArrowUpRight size={17} />
             </button>
           </form>
-          <a className="recovery-link" href="/admin/auth/recovery">Forgot password?</a>
+          <a className="recovery-link" href="/admin/auth/recovery">
+            Forgot password?
+          </a>
           <p className="login-note">
             <ShieldCheck size={16} />
             Accounts are managed by your existing Auth service.
@@ -406,7 +470,7 @@ export function App() {
               <strong>Original operation retained</strong>
               <p>
                 Reconcile the result before starting another change.{" "}
-                {receipt
+                {receipt?.id === intent.operationId
                   ? `Current state: ${receipt.state}.`
                   : "The last response may be unknown."}
               </p>
@@ -417,8 +481,10 @@ export function App() {
                 Check status
               </button>
               {intent.action === "publish_release" &&
-              receipt?.state !== "verified" &&
-              receipt?.state !== "completed" ? (
+              (receipt?.id !== intent.operationId ||
+                receipt.state !== "verified") &&
+              (receipt?.id !== intent.operationId ||
+                receipt.state !== "completed") ? (
                 <label className="button">
                   Resume with original ZIP
                   <input
@@ -442,11 +508,17 @@ export function App() {
                   void run(async () => {
                     let result: Operation;
                     try {
-                      result = await operations.cancel(intent.operationId);
+                      result = await operations.cancel(
+                        intent.operationId,
+                        session!.subject,
+                      );
                     } catch (e) {
                       if (e instanceof ApiError && e.status === 404) {
-                        await operations.prepare(intent);
-                        result = await operations.cancel(intent.operationId);
+                        await operations.prepare(intent, session!.subject);
+                        result = await operations.cancel(
+                          intent.operationId,
+                          session!.subject,
+                        );
                       } else throw e;
                     }
                     setReceipt(result);
@@ -454,7 +526,7 @@ export function App() {
                       result.state === "completed" ||
                       result.state === "cancelled"
                     ) {
-                      clearIntent();
+                      clearIntent(intent.operationId);
                       await refresh();
                       setNotice(
                         result.state === "completed"

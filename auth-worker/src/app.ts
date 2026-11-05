@@ -14,6 +14,17 @@ import { passwordPath, recoveryPaths } from "../contracts/passwords";
 export function createApp() {
   const app = new Hono<AppBindings>();
 
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("x-content-type-options", "nosniff");
+    c.header("x-frame-options", "DENY");
+    c.header("referrer-policy", "no-referrer");
+    c.header(
+      "content-security-policy",
+      "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    );
+    if (c.req.path.startsWith("/api/")) c.header("cache-control", "no-store");
+  });
   app.use(
     "*",
     cors({
@@ -97,8 +108,8 @@ export function createApp() {
   });
   app.notFound(() => problem(404, "not_found"));
 
-  app.onError((error) => {
-    console.error(error);
+  app.onError(() => {
+    console.error("The authentication request could not be completed.");
     return problem(500, "internal_error");
   });
 

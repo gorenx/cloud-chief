@@ -1,7 +1,7 @@
-import type { Release, Snapshot } from "../contracts/skills";
+import type { Release, CatalogSnapshot } from "../contracts/skills";
 import { insist, Problem } from "../http/problems";
 export function availableRelease(
-  s: Snapshot,
+  s: CatalogSnapshot,
   packageId: string,
   releaseId: string,
 ): Release {

@@ -2,7 +2,11 @@ import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import type { Env } from "./environment";
 import { insist, Problem } from "../http/problems";
 
-export const sessionCookie = "skill_session";
+export function sessionCookie(request: Request): string {
+  return new URL(request.url).protocol === "https:"
+    ? "__Host-skill_session"
+    : "skill_session";
+}
 export function recoveryPageURL(env: Env): string {
   return new URL("/forgot-password", authBase(env)).href;
 }
@@ -101,6 +105,8 @@ export async function verifyUser(
     if (error instanceof Problem) throw error;
     if (
       !(
+        error instanceof errors.JWTInvalid ||
+        error instanceof errors.JOSENotSupported ||
         error instanceof errors.JWTExpired ||
         error instanceof errors.JWTClaimValidationFailed ||
         error instanceof errors.JWSSignatureVerificationFailed ||
@@ -127,6 +133,7 @@ export async function authRequest(
   path: keyof typeof authPaths,
   session: string | null,
   body?: unknown,
+  clientIP?: string,
 ) {
   const url = new URL(authPaths[path], authBase(env));
   let response: Response;
@@ -136,6 +143,9 @@ export async function authRequest(
       redirect: "manual",
       headers: {
         "content-type": "application/json",
+        ...(clientIP
+          ? { "x-real-ip": clientIP, "cf-connecting-ip": clientIP }
+          : {}),
         ...(session ? { authorization: `Bearer ${session}` } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -147,6 +157,18 @@ export async function authRequest(
       "auth_unavailable",
       "The existing authentication service could not be reached.",
       true,
+    );
+  }
+  if (response.status === 429) {
+    const deadline =
+      response.headers.get("retry-after") ??
+      response.headers.get("x-retry-after");
+    throw new Problem(
+      429,
+      "auth_rate_limited",
+      "Too many authentication requests. Wait before trying again.",
+      true,
+      deadline && /^\d+$/.test(deadline) ? deadline : undefined,
     );
   }
   if (!response.ok)

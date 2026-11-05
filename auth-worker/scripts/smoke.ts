@@ -6,7 +6,7 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 
 const base = process.env.AUTH_BASE_URL || "http://localhost:8790";
 const email = `auth-smoke-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
-const password = randomBytes(24).toString("base64url");
+let password = randomBytes(24).toString("base64url");
 let cookie = "";
 let userId: string | undefined;
 let clientId: string | undefined;
@@ -258,7 +258,8 @@ try {
   const loginURL =
     start.status === 302
       ? start.headers.get("location")
-      : (await start.json()).url;
+      : ((await start.json()) as { url: string }).url;
+  assert(loginURL);
   assert.equal(new URL(loginURL, base).pathname, "/sign-in");
   const consentURL = await submitPage(loginURL, { email, password });
   assert.equal(new URL(consentURL, base).pathname, "/consent");
@@ -328,6 +329,151 @@ try {
     },
     400,
   );
+  if (process.env.AUTH_TEST_MAILBOX_URL) {
+    assert(
+      ["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname),
+    );
+    async function anotherGrantCode(): Promise<string> {
+      const response = await request(authorize, {
+        headers: { Accept: "text/html", "sec-fetch-mode": "navigate" },
+      });
+      assert([200, 302].includes(response.status));
+      let destination =
+        response.status === 302
+          ? response.headers.get("location")!
+          : ((await response.json()) as { url: string }).url;
+      if (new URL(destination, base).pathname === "/sign-in")
+        destination = await submitPage(destination, { email, password });
+      if (new URL(destination, base).pathname === "/consent")
+        destination = await submitPage(destination, {});
+      const callback = new URL(destination, base);
+      assert.equal(callback.origin, "http://localhost:9876");
+      const code = callback.searchParams.get("code");
+      assert(code);
+      return code;
+    }
+    const grantCode = await anotherGrantCode();
+    const activeGrant = await json("/api/auth/oauth2/token", {
+      body: new URLSearchParams({ ...exchange, code: grantCode }).toString(),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    const active = await json("/api/auth/oauth2/token", {
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: clientId,
+        refresh_token: activeGrant.refresh_token,
+      }).toString(),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    assert(active.refresh_token);
+    await json("/api/auth/request-password-reset", {
+      body: { email, redirectTo: base + "/reset-password" },
+    });
+    let callback: string | undefined;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const delivery = await fetch(
+        process.env.AUTH_TEST_MAILBOX_URL +
+          "?email=" +
+          encodeURIComponent(email),
+      );
+      if (delivery.ok) {
+        const mail = (await delivery.json()) as { text: string };
+        callback = mail.text.split("\n").find((line) => line.startsWith(base));
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert(callback);
+    const link = await request(callback);
+    const resetToken = new URL(link.headers.get("location")!).searchParams.get(
+      "token",
+    );
+    assert(resetToken);
+    const replacement = randomBytes(24).toString("base64url");
+    await json("/api/auth/reset-password", {
+      body: { token: resetToken, newPassword: replacement },
+    });
+    password = replacement;
+    await json(
+      "/api/auth/oauth2/token",
+      {
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: clientId,
+          refresh_token: active.refresh_token,
+        }).toString(),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+      },
+      400,
+    );
+    assert.equal((await json("/api/session")).authenticated, false);
+    await json("/api/auth/sign-in/email", { body: { email, password } });
+    const recoveredCode = await anotherGrantCode();
+    const freshGrant = await json("/api/auth/oauth2/token", {
+      body: new URLSearchParams({
+        ...exchange,
+        code: recoveredCode,
+      }).toString(),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    const freshTokens = await json("/api/auth/oauth2/token", {
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: clientId,
+        refresh_token: freshGrant.refresh_token,
+      }).toString(),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    await json("/api/auth/request-password-reset", {
+      body: { email, redirectTo: base + "/reset-password" },
+    });
+    let nextCallback: string | undefined;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const delivery = await fetch(
+        process.env.AUTH_TEST_MAILBOX_URL +
+          "?email=" +
+          encodeURIComponent(email),
+      );
+      if (delivery.ok) {
+        const mail = (await delivery.json()) as { text: string };
+        const candidate = mail.text
+          .split("\n")
+          .find((line) => line.startsWith(base));
+        if (candidate && candidate !== callback) {
+          nextCallback = candidate;
+          break;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert(nextCallback);
+    const secondLink = await request(nextCallback);
+    const secondToken = new URL(
+      secondLink.headers.get("location")!,
+    ).searchParams.get("token");
+    assert(secondToken);
+    const secondPassword = randomBytes(24).toString("base64url");
+    await json("/api/auth/reset-password", {
+      body: { token: secondToken, newPassword: secondPassword },
+    });
+    password = secondPassword;
+    await json(
+      "/api/auth/oauth2/token",
+      {
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: clientId,
+          refresh_token: freshTokens.refresh_token,
+        }).toString(),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+      },
+      400,
+    );
+    await json("/api/auth/sign-in/email", { body: { email, password } });
+    console.log(
+      "PASS: password recovery revokes OAuth refresh grants and sessions; new-password login succeeds",
+    );
+  }
   await json("/api/auth/sign-out", { body: {} });
   await json("/api/protected/session", {}, 401);
   console.log(

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { valid } from "semver";
+import { valid, parse as parseVersion } from "semver";
 
 export const policy = {
   artifactBytes: 32 * 1024 * 1024,
@@ -11,12 +11,17 @@ export const policy = {
   pageMaximum: 100,
   sessionSeconds: 24 * 60 * 60,
 } as const;
+export const publisherHeader = "x-publisher-subject";
 export const ids = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const version = z
   .string()
   .max(80)
-  .refine((v) => valid(v) !== null, "Use a semantic version");
+  .refine((value) => valid(value) !== null, "Use a semantic version")
+  .transform((value) => {
+    const parsed = parseVersion(value)!;
+    return `${parsed.version}${parsed.build.length ? `+${parsed.build.join(".")}` : ""}`;
+  });
 export const logicalPath = z
   .string()
   .min(1)
@@ -208,3 +213,8 @@ export type CatalogPage = {
   catalogRevision: number;
   nextCursor: string | null;
 };
+
+export type CatalogSnapshot = Pick<
+  Snapshot,
+  "revision" | "packages" | "releases"
+>;

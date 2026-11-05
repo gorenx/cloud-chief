@@ -16,3 +16,5 @@ Same-origin React administration app built by Vite. Its style extends the existi
 | [package.json](package.json), [tsconfig.json](tsconfig.json) | Locked direct dependencies, scripts and TS options |
 
 `pnpm dev` uses port 5174; `pnpm build` emits ignored `dist/` for the Worker's static-assets binding. Runtime schemas/policy are shared with [../src/contracts](../src/contracts/README.md). Account credentials are forwarded only to existing Auth, session cookies are HttpOnly, and localStorage only retains publication requests/IDs for reconciliation. Archive files are not persisted by the browser across reloads; resuming an upload requires selecting the original ZIP.
+
+[src/intents.ts](src/intents.ts) owns local recovery records keyed separately by publisher and operation. It preserves other tabs' requests when one completes, and checks the server owner before migrating legacy single-request storage. Cookie writes carry the fixed displayed publisher subject through the shared contract header; the Worker checks it against authenticated identity. The in-memory exclusion flag owns submission concurrency; React busy state is its UI projection.

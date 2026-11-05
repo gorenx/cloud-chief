@@ -12,7 +12,7 @@ import {
   verifyUser,
   recoveryPageURL,
 } from "../adapters/identity";
-import { policy } from "../contracts/skills";
+import { policy, publisherHeader } from "../contracts/skills";
 import { listCatalog, publicPackage } from "../catalog/catalog";
 import { availableRelease, streamArtifact } from "../downloads/downloads";
 import { SkillPublishing } from "../publishing/publishing";
@@ -105,7 +105,13 @@ export function createApp() {
       .object({ email: z.email(), password: z.string().min(1).max(1024) })
       .strict()
       .parse(await jsonBody(c.req.raw));
-    const response = await authRequest(c.env, "signIn", null, input);
+    const response = await authRequest(
+      c.env,
+      "signIn",
+      null,
+      input,
+      c.req.header("cf-connecting-ip"),
+    );
     const result = (await response.json()) as { token?: string };
     insist(
       result.token,
@@ -123,7 +129,7 @@ export function createApp() {
         "This account is not in the configured publisher list.",
       );
     }
-    setCookie(c, sessionCookie, result.token, {
+    setCookie(c, sessionCookie(c.req.raw), result.token, {
       httpOnly: true,
       secure: new URL(c.req.url).protocol === "https:",
       sameSite: "Strict",
@@ -139,14 +145,17 @@ export function createApp() {
       "origin_forbidden",
       "Open the management app on its configured origin.",
     );
-    const session = getCookie(c, sessionCookie);
-    deleteCookie(c, sessionCookie, { path: "/" });
+    const session = getCookie(c, sessionCookie(c.req.raw));
+    deleteCookie(c, sessionCookie(c.req.raw), {
+      path: "/",
+      secure: new URL(c.req.url).protocol === "https:",
+    });
     if (session) await authRequest(c.env, "signOut", session, {});
     return c.json({ signedOut: true });
   });
   app.use("/admin/v1/*", async (c, next) => {
     const token = bearer(c.req.raw);
-    const session = getCookie(c, sessionCookie);
+    const session = getCookie(c, sessionCookie(c.req.raw));
     if (!["GET", "HEAD"].includes(c.req.method) && !token)
       insist(
         originAllowed(c.req.raw, c.env),
@@ -165,6 +174,16 @@ export function createApp() {
       "publisher_required",
       "This account does not have publisher access.",
     );
+    if (
+      !["GET", "HEAD"].includes(c.req.method) &&
+      (!token || c.req.header(publisherHeader))
+    )
+      insist(
+        c.req.header(publisherHeader) === user.subject,
+        409,
+        "publisher_changed",
+        "The signed-in publisher changed. Refresh and review the original operation.",
+      );
     c.set("publisher", user.subject);
     await next();
   });
@@ -191,8 +210,9 @@ export function createApp() {
     ),
   );
   app.get("/admin/v1/skills/operations/:id", async (c) => {
-    const s = await new D1SkillRecords(c.env.DB).read();
-    const operation = s.operations.find((o) => o.id === c.req.param("id"));
+    const operation = await new D1SkillRecords(c.env.DB).findOperation(
+      c.req.param("id"),
+    );
     insist(
       operation,
       404,
@@ -239,7 +259,7 @@ export function createApp() {
   app.get("/v1/skills/packages", async (c) =>
     c.json(
       await listCatalog(
-        await new D1SkillRecords(c.env.DB).read(),
+        await new D1SkillRecords(c.env.DB).readCatalog(),
         new URL(c.req.url).searchParams,
       ),
     ),
@@ -247,14 +267,14 @@ export function createApp() {
   app.get("/v1/skills/packages/:packageId", async (c) =>
     c.json(
       publicPackage(
-        await new D1SkillRecords(c.env.DB).read(),
+        await new D1SkillRecords(c.env.DB).readCatalog(),
         c.req.param("packageId"),
       ),
     ),
   );
   app.get("/v1/skills/packages/:packageId/releases/:releaseId", async (c) => {
     const release = availableRelease(
-      await new D1SkillRecords(c.env.DB).read(),
+      await new D1SkillRecords(c.env.DB).readCatalog(),
       c.req.param("packageId"),
       c.req.param("releaseId"),
     );
@@ -270,7 +290,7 @@ export function createApp() {
     async (c) => {
       await verifyUser(c.env, bearer(c.req.raw));
       const release = availableRelease(
-        await new D1SkillRecords(c.env.DB).read(),
+        await new D1SkillRecords(c.env.DB).readCatalog(),
         c.req.param("packageId"),
         c.req.param("releaseId"),
       );
@@ -309,6 +329,7 @@ export function createApp() {
               "The service could not complete this request. Reconcile any original operation before retrying.",
               true,
             );
+    if (problem.retryAfter) c.header("retry-after", problem.retryAfter);
     return c.json(
       {
         code: problem.code,

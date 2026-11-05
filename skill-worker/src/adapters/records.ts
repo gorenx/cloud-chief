@@ -1,4 +1,5 @@
 import type {
+  CatalogSnapshot,
   Operation,
   Release,
   SkillPackage,
@@ -8,7 +9,7 @@ import { Problem } from "../http/problems";
 
 export type Mutation = { sql: string; values: unknown[] };
 export interface SkillRecords {
-  read(): Promise<Snapshot>;
+  read(operationId?: string): Promise<Snapshot>;
   commit(
     snapshot: Snapshot,
     operationId: string,
@@ -19,15 +20,19 @@ export interface SkillRecords {
 }
 export class D1SkillRecords implements SkillRecords {
   constructor(private readonly db: D1Database) {}
-  async read(): Promise<Snapshot> {
-    const rows = await this.db.batch([
+  private catalogQueries() {
+    return [
       this.db.prepare(
         "SELECT generation,revision FROM catalog_state WHERE id=1",
       ),
       this.db.prepare("SELECT * FROM packages ORDER BY id"),
       this.db.prepare("SELECT * FROM releases ORDER BY published_at DESC,id"),
-      this.db.prepare("SELECT * FROM operations ORDER BY created_at DESC,id"),
-    ]);
+    ];
+  }
+  async readCatalog(): Promise<CatalogSnapshot> {
+    return this.decodeCatalog(await this.db.batch(this.catalogQueries()));
+  }
+  private decodeCatalog(rows: D1Result[]) {
     const state = rows[0].results[0] as {
       generation: number;
       revision: number;
@@ -61,19 +66,44 @@ export class D1SkillRecords implements SkillRecords {
           publishedAt: r.published_at,
         }),
       ),
-      operations: rows[3].results.map(
-        (r: any): Operation => ({
-          id: r.id,
-          publisherId: r.publisher_id,
-          fingerprint: r.fingerprint,
-          request: JSON.parse(r.request),
-          state: r.state,
-          result: r.result ? JSON.parse(r.result) : null,
-          createdAt: r.created_at,
-          updatedAt: r.updated_at,
-        }),
-      ),
     };
+  }
+  async read(operationId?: string): Promise<Snapshot> {
+    const operationsQuery =
+      operationId === undefined
+        ? this.db.prepare(
+            "SELECT * FROM operations ORDER BY created_at DESC,id",
+          )
+        : this.db
+            .prepare("SELECT * FROM operations WHERE id=?")
+            .bind(operationId);
+    const rows = await this.db.batch<Record<string, unknown>>([
+      ...this.catalogQueries(),
+      operationsQuery,
+    ]);
+    return {
+      ...this.decodeCatalog(rows),
+      operations: rows[3].results.map((row) => this.decodeOperation(row)),
+    };
+  }
+  private decodeOperation(row: Record<string, unknown>): Operation {
+    return {
+      id: String(row.id),
+      publisherId: String(row.publisher_id),
+      fingerprint: String(row.fingerprint),
+      request: JSON.parse(String(row.request)),
+      state: row.state as Operation["state"],
+      result: row.result ? JSON.parse(String(row.result)) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+  async findOperation(operationId: string): Promise<Operation | null> {
+    const row = await this.db
+      .prepare("SELECT * FROM operations WHERE id=?")
+      .bind(operationId)
+      .first<Record<string, unknown>>();
+    return row ? this.decodeOperation(row) : null;
   }
   async commit(
     snapshot: Snapshot,

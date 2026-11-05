@@ -18,15 +18,32 @@ const directory = path.join(
   crypto.randomUUID(),
 );
 await mkdir(directory, { recursive: true });
-const server = createServer();
-await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-const port = (server.address() as { port: number }).port;
-await new Promise<void>((resolve) => server.close(() => resolve()));
+async function freePort() {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as { port: number }).port;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const config = path.join(directory, "wrangler.json");
 const persist = path.join(directory, "state");
 const deliveries: { text: string; to: string[]; from: string }[] = [];
 const mailServer = createMailServer(async (request, response) => {
+  if (request.method === "GET" && request.url?.startsWith("/latest?")) {
+    const recipient = new URL(
+      request.url,
+      "http://fixture.test",
+    ).searchParams.get("email");
+    const delivery = [...deliveries]
+      .reverse()
+      .find((item) => item.to.includes(recipient ?? ""));
+    response
+      .writeHead(delivery ? 200 : 404, { "content-type": "application/json" })
+      .end(JSON.stringify(delivery ?? {}));
+    return;
+  }
   let body = "";
   for await (const chunk of request) body += chunk;
   if (
@@ -100,6 +117,52 @@ async function signIn(email: string, password: string) {
     body: JSON.stringify({ email, password }),
   });
 }
+async function startWorker() {
+  const inspectorPort = await freePort();
+  worker = spawn(
+    "pnpm",
+    [
+      "exec",
+      "wrangler",
+      "dev",
+      "--local",
+      "--config",
+      config,
+      "--persist-to",
+      persist,
+      "--port",
+      String(port),
+      "--ip",
+      "127.0.0.1",
+      "--inspector-port",
+      String(inspectorPort),
+    ],
+    { cwd: project, detached: true, stdio: "ignore" },
+  );
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      if (
+        (await fetch(origin + "/health", { signal: AbortSignal.timeout(1000) }))
+          .ok
+      ) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert(ready, "The isolated Auth Worker must start");
+}
+async function stopWorker() {
+  if (!worker?.pid) return;
+  const stopped = new Promise<void>((resolve) =>
+    worker!.once("close", () => resolve()),
+  );
+  process.kill(-worker.pid, "SIGTERM");
+  await stopped;
+  worker = undefined;
+}
 try {
   execFileSync(
     "pnpm",
@@ -118,38 +181,7 @@ try {
     ],
     { cwd: project, stdio: "pipe" },
   );
-  worker = spawn(
-    "pnpm",
-    [
-      "exec",
-      "wrangler",
-      "dev",
-      "--local",
-      "--config",
-      config,
-      "--persist-to",
-      persist,
-      "--port",
-      String(port),
-      "--ip",
-      "127.0.0.1",
-    ],
-    { cwd: project, detached: true, stdio: "ignore" },
-  );
-  let ready = false;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try {
-      if (
-        (await fetch(origin + "/health", { signal: AbortSignal.timeout(1000) }))
-          .ok
-      ) {
-        ready = true;
-        break;
-      }
-    } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  assert(ready, "The isolated Auth Worker must start");
+  await startWorker();
   const email = `password-${crypto.randomUUID()}@example.test`;
   const original = crypto.randomUUID();
   const replacement = crypto.randomUUID();
@@ -412,18 +444,60 @@ try {
     429,
     "Repeated reset requests must be limited by the existing Auth framework",
   );
-  const regression = execFileSync("pnpm", ["exec", "tsx", "scripts/smoke.ts"], {
+  await stopWorker();
+  await startWorker();
+  const retainedLimit = await recovery.request.post(
+    origin + "/api/auth/request-password-reset",
+    {
+      headers: { origin, "cf-connecting-ip": "198.51.100.20" },
+      data: { email, redirectTo: origin + "/reset-password" },
+    },
+  );
+  assert.equal(
+    retainedLimit.status(),
+    429,
+    "The recovery limit must survive a Worker restart through shared D1 counters",
+  );
+  const responseHeaders = await fetch(origin + "/sign-in");
+  assert.equal(responseHeaders.headers.get("x-frame-options"), "DENY");
+  assert.match(
+    responseHeaders.headers.get("content-security-policy") ?? "",
+    /frame-ancestors 'none'/,
+  );
+  assert.equal(
+    (await fetch(origin + "/api/session")).headers.get("cache-control"),
+    "no-store",
+  );
+  let regression = "";
+  let regressionErrors = "";
+  const protocol = spawn("pnpm", ["exec", "tsx", "scripts/smoke.ts"], {
     cwd: project,
-    env: { ...process.env, AUTH_BASE_URL: origin },
-    encoding: "utf8",
-    stdio: "pipe",
+    env: {
+      ...process.env,
+      AUTH_BASE_URL: origin,
+      AUTH_TEST_MAILBOX_URL: mailOrigin + "/latest",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  protocol.stdout.on("data", (chunk) => {
+    regression += chunk;
+  });
+  protocol.stderr.on("data", (chunk) => {
+    regressionErrors += chunk;
+  });
+  const protocolExit = await new Promise<number | null>((resolve) =>
+    protocol.once("close", resolve),
+  );
+  assert.equal(protocolExit, 0, regressionErrors + regression);
   assert(
-    regression.includes("PASS: OAuth PKCE"),
+    regression.includes("PASS: OAuth PKCE") &&
+      regression.includes(
+        "PASS: password recovery revokes OAuth refresh grants",
+      ),
     "Existing authentication flows must pass",
   );
   console.log(
-    "Password acceptance passed: signed-in changes, recovery email delivery, anonymous account privacy, reset without old password, single-use and expired links, session revocation, lost committed reply, localization, mobile layout and existing OAuth regression.",
+    "Password acceptance passed: signed-in changes, recovery email delivery, persistent rate limits after restart, frame protection, anonymous account privacy, reset without old password, single-use and expired links, session revocation, lost committed reply, localization, mobile layout and existing OAuth regression.",
   );
   console.log(`Screenshots: ${directory}`);
 } finally {

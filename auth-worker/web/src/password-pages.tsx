@@ -213,7 +213,11 @@ export function ChangePasswordPage() {
             });
             if (!active.current) return;
             if (current.error || current.data?.user.id !== session.user.id) {
-              setMessage(copy.expired);
+              setMessage(
+                current.error && current.error.status !== 401
+                  ? copy.loadingFailed
+                  : copy.expired,
+              );
               setBusy(false);
               return;
             }

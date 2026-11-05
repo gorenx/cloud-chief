@@ -211,7 +211,7 @@ The browser app lives in [web/](web/README.md), separately from [src/app.ts](src
 
 Pages: `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/change-password`, `/consent` and the account home `/`. Forgot-password links work without completing the sign-in form. Signed-in changes require the old password. Recovery links let the owner choose a new password without the old password.
 
-Better Auth owns reset tokens, 30-minute validity, single use, password rules and revocation of existing sessions after reset. The UI keeps inputs on failure and blocks automatic repetition after an unknown password-write result. The native framework rate limiter is enabled; its default in-memory storage is per isolate, not a distributed mail quota. Previously issued JWTs retain their existing expiry. See [PASSWORDS.md](PASSWORDS.md) for state and failure contracts.
+Better Auth owns reset tokens, 30-minute validity, single use and password rules. The Auth recovery hook atomically advances the grant checkpoint, revokes OAuth refresh grants and removes ordinary sessions. The UI keeps inputs on failure and blocks automatic repetition after an unknown password-write result. The native framework rate limiter uses D1 so its counters survive Worker restarts and are shared across instances. Previously issued JWTs retain their existing expiry. See [PASSWORDS.md](PASSWORDS.md) for state and failure contracts.
 
 [resend adapter](src/recovery-mail.ts) sends the framework-generated link through Resend with native fetch, bounded timeout and a token-digest idempotency key. Production needs `RESEND_API_KEY` as a Worker Secret and `MAIL_FROM` as a public setting. `RESEND_API_URL` accepts only an isolated loopback test endpoint when Auth is also loopback. The verified sender is `Impact <no-reply@mail.angoren.com>`; receiving is disabled and existing root-domain mail records remain unchanged. No key belongs in Vite variables.
 
@@ -221,6 +221,9 @@ Better Auth owns reset tokens, 30-minute validity, single use, password rules an
 - [contracts/README.md](contracts/README.md): shared pure password limits and paths.
 - [locales/README.md](locales/README.md): English/Chinese page and email resources.
 - [test/README.md](test/README.md): isolated Worker/D1, controlled mail transport and real Chrome acceptance.
+- [src/oauth-grants.ts](src/oauth-grants.ts): recovery revocation batch, monotonic grant checkpoint and native request-scoped issuance guard.
+- [migrations/0002_rate_limit.sql](migrations/0002_rate_limit.sql): native framework rate-limit rows.
+- [migrations/0003_oauth_revocations.sql](migrations/0003_oauth_revocations.sql): per-user recovery generation and timestamp.
 - [scripts/smoke.ts](scripts/smoke.ts): existing protocol smoke migrated to TypeScript and real React-page login/consent. It creates a test user, deletes its OAuth client and revokes its sessions. The test user record remains for isolated database cleanup.
 - [wrangler.toml](wrangler.toml), [wrangler.production.toml](wrangler.production.toml): local and production bindings, public settings and static assets.
 
@@ -275,9 +278,10 @@ TRUSTED_ORIGINS = "http://localhost:5173,http://localhost:8790"
 ## Deploy
 
 ```bash
-pnpm --filter cloud-chief-auth-worker run db:migrate:remote
 pnpm --filter cloud-chief-auth-worker deploy
 ```
+
+The deploy command builds the web app, applies the production D1 migrations, then uploads the Worker. Migrations are additive and must precede the reviewed Worker version.
 
 ## File Layout
 

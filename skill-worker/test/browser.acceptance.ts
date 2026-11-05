@@ -61,7 +61,8 @@ function migrate(config: string, persist: string) {
     { cwd: repository, stdio: "pipe" },
   );
 }
-function start(config: string, persist: string, port: number) {
+async function start(config: string, persist: string, port: number) {
+  const inspectorPort = await freePort();
   const child = spawn(
     "pnpm",
     [
@@ -78,6 +79,8 @@ function start(config: string, persist: string, port: number) {
       String(port),
       "--ip",
       "127.0.0.1",
+      "--inspector-port",
+      String(inspectorPort),
       "--local",
     ],
     { cwd: repository, detached: true, stdio: ["ignore", "pipe", "pipe"] },
@@ -143,7 +146,7 @@ try {
   );
   const authPersist = path.join(directory, "auth-state");
   migrate(authConfig, authPersist);
-  const authLogs = start(authConfig, authPersist, authPort);
+  const authLogs = await start(authConfig, authPersist, authPort);
   await ready(authOrigin, authLogs);
   const credentials = {
     name: "Skill verification publisher",
@@ -194,12 +197,13 @@ try {
   });
   const skillPersist = path.join(directory, "skill-state");
   migrate(skillConfig, skillPersist);
-  const skillLogs = start(skillConfig, skillPersist, skillPort);
+  const skillLogs = await start(skillConfig, skillPersist, skillPort);
   await ready(origin, skillLogs);
   browser = await chromium.launch({ channel: "chrome", headless: true });
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
   });
+  const page = await context.newPage();
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
   observedPage = page;
@@ -248,6 +252,21 @@ try {
   await page
     .getByRole("button", { name: "Publish package", exact: true })
     .click();
+  const secretArchive = fflate.zipSync({
+    "grounded-writing/SKILL.md": skill,
+    ".env.production": new TextEncoder().encode("PLACEHOLDER=fixture"),
+  });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "environment.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(secretArchive),
+  });
+  await page
+    .getByText(
+      "Remove repository metadata and environment files before publishing.",
+      { exact: true },
+    )
+    .waitFor();
   await page.locator('input[type="file"]').setInputFiles({
     name: "grounded-writing.zip",
     mimeType: "application/zip",
@@ -292,6 +311,29 @@ try {
     .getByText("Original operation retained", { exact: true })
     .waitFor();
   await capture("recovery-desktop.png");
+  const secondTab = await page.context().newPage();
+  await secondTab.goto(origin);
+  await secondTab
+    .getByText("Original operation retained", { exact: true })
+    .waitFor();
+  await secondTab.evaluate((publisher) => {
+    const original = Object.keys(localStorage)
+      .filter((key) => key.startsWith("skill-worker.publication-intent."))
+      .map((key) => JSON.parse(localStorage.getItem(key)!))
+      .find((value) => value.action === "publish_release");
+    const queued = {
+      operationId: "zz_secondary",
+      action: "set_listing",
+      packageId: original.package.id,
+      expectedGeneration: 1,
+      enabled: false,
+    };
+    localStorage.setItem(
+      `skill-worker.publication-intent.${encodeURIComponent(publisher)}:${queued.operationId}`,
+      JSON.stringify(queued),
+    );
+  }, account.user.id);
+  await secondTab.close();
   await page.reload();
   await page
     .getByText("Original operation retained", { exact: true })
@@ -306,6 +348,21 @@ try {
   await page
     .getByRole("heading", { name: "Grounded writing", exact: true })
     .waitFor();
+  await page.getByText("zz_secondary", { exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Cancel operation", exact: true })
+    .click();
+  await page
+    .getByText("Operation cancelled. No new release was published.", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByText("Original operation retained", { exact: true })
+      .count(),
+    0,
+  );
   await capture("package-desktop.png");
   const catalog = (await (
     await fetch(origin + "/v1/skills/packages")
@@ -352,6 +409,28 @@ try {
     ).status,
     410,
   );
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "skill-worker.publication-intent.someone-else:unrelated",
+      JSON.stringify({
+        operationId: "unrelated",
+        action: "set_listing",
+        packageId: "writing",
+        expectedGeneration: 1,
+        enabled: false,
+      }),
+    );
+  });
+  await page.reload();
+  await page
+    .getByRole("heading", { name: "Skill packages", exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Publish package", exact: true })
+      .isEnabled(),
+    true,
+  );
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByRole("heading", { name: "Sign in to publish" }).waitFor();
   assert.equal(
@@ -360,7 +439,7 @@ try {
   );
   assert.deepEqual(failures, []);
   console.log(
-    "Browser acceptance passed: real local Auth login, ZIP publication, lost-reply reload recovery, anonymous browsing, authenticated range download, unlisting, logout and mobile layout.",
+    "Browser acceptance passed: real local Auth login, secret-file exclusion, account-scoped and multi-tab recovery, ZIP publication, lost-reply reload recovery, anonymous browsing, authenticated range download, unlisting, logout and mobile layout.",
   );
   console.log(`Screenshots: ${directory}`);
 } catch (error) {

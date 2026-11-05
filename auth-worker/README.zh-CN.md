@@ -18,3 +18,9 @@ pnpm --filter cloud-chief-auth-worker dev
 Web 应用通过 `/api/auth/*` 完成注册、登录、登出和 token 获取；跨域 Cookie 请求必须使用 `credentials: "include"`。其他服务可通过 `/api/auth/jwks` 验证签发的 JWT。
 
 生产部署前应配置可信来源、OAuth redirect URI、强随机密钥，并执行远端 D1 migration。完整端点、集成示例和部署验证记录见 [API 文档](../doc/auth-worker-api.zh-CN.md)。
+
+## 账户前端与审查修复
+
+账户页位于独立 [web](web/README.md)，采用 React／Vite／Radix Themes，使用 Workers Static Assets 与 Auth API 同域部署。登录、改密与邮箱恢复均复用 Better Auth。密码重置会撤销普通会话和 OAuth 长期 refresh 授权；已有 JWT 保持原有效期。
+
+审查版新增 `0002_rate_limit.sql`、`0003_oauth_revocations.sql`，用于持久限流及恢复撤销检查点。`pnpm --filter cloud-chief-auth-worker deploy` 会先构建、应用生产迁移，再部署 Worker。当前修复的本地验证与是否已部署，以[英文验收记录](README.md#review-verification--2026-11-05)为准。

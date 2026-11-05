@@ -1,3 +1,8 @@
+import {
+  OAuthGrants,
+  hashOAuthToken,
+  oauthRecoveryGuard,
+} from "./oauth-grants";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { bearer, jwt } from "better-auth/plugins";
@@ -15,6 +20,7 @@ export function createAuth(
 ) {
   const issuer = baseURL(env, request);
   const oauthStrict = isEnabled(env.OAUTH_STRICT);
+  const grants = new OAuthGrants(env.DB);
 
   return betterAuth({
     appName: env.APP_NAME?.trim() || "Auth Worker",
@@ -22,7 +28,7 @@ export function createAuth(
     basePath: "/api/auth",
     secret: env.BETTER_AUTH_SECRET,
     database: env.DB,
-    rateLimit: { enabled: true },
+    rateLimit: { enabled: true, storage: "database" },
     trustedOrigins: trustedOrigins(env, request),
     disabledPaths: oauthStrict ? ["/token"] : [],
     advanced: {
@@ -40,7 +46,8 @@ export function createAuth(
       minPasswordLength: passwordPolicy.minLength,
       maxPasswordLength: passwordPolicy.maxLength,
       resetPasswordTokenExpiresIn: recoveryPolicy.tokenSeconds,
-      revokeSessionsOnPasswordReset: true,
+      revokeSessionsOnPasswordReset: false,
+      onPasswordReset: async ({ user }) => grants.revoke(user.id),
       ...(recoveryEnabled(env)
         ? {
             sendResetPassword: async ({
@@ -77,11 +84,13 @@ export function createAuth(
         },
       }),
       oauthProvider({
+        storeTokens: { hash: hashOAuthToken },
         loginPage: "/sign-in",
         consentPage: "/consent",
         allowDynamicClientRegistration: true,
         allowPublicClientPrelogin: true,
       }),
+      oauthRecoveryGuard(grants),
     ],
   });
 }
@@ -144,20 +153,30 @@ async function verifyJwt(
   const token = bearerToken(c.req.raw);
   if (!token) return problem(401, "unauthorized", "missing bearer JWT");
 
+  let publicKeys;
+  try {
+    publicKeys = await createAuth(c.env, c.req.raw).api.getJwks();
+  } catch {
+    return problem(
+      503,
+      "auth_unavailable",
+      "Authentication keys could not be loaded.",
+    );
+  }
   try {
     const issuer = baseURL(c.env, c.req.raw);
-    const publicKeys = await createAuth(c.env, c.req.raw).api.getJwks();
-    const jwks = createLocalJWKSet(publicKeys);
-    const { payload } = await jwtVerify(token, jwks, {
+    const { payload } = await jwtVerify(token, createLocalJWKSet(publicKeys), {
       issuer,
       audience: issuer,
+      algorithms: ["EdDSA"],
+      requiredClaims: ["sub", "iat", "exp"],
     });
     return payload as Record<string, unknown>;
-  } catch (error) {
+  } catch {
     return problem(
       401,
       "invalid_jwt",
-      error instanceof Error ? error.message : String(error),
+      "The bearer token is invalid or expired.",
     );
   }
 }

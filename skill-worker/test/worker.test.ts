@@ -17,6 +17,7 @@ import type { Env } from "../src/adapters/environment";
 import { D1SkillRecords } from "../src/adapters/records";
 import { sha256 } from "../src/http/problems";
 import {
+  manifestSchema,
   type Manifest,
   type Operation,
   type OperationRequest,
@@ -196,6 +197,155 @@ beforeEach(async () => {
   await Promise.all(listed.objects.map((o) => bindings.BUCKET.delete(o.key)));
 });
 describe("published catalog and authority", () => {
+  it("classifies malformed JWT payloads as invalid credentials", async () => {
+    const header = btoa(
+      JSON.stringify({
+        alg: "EdDSA",
+        kid: "worker-tests",
+        crit: ["unsupported"],
+        unsupported: true,
+      }),
+    ).replace(/=+$/, "");
+    const response = await request(
+      "/admin/v1/session",
+      "GET",
+      undefined,
+      `${header}.e30.AA`,
+    );
+    expect(response.status).toBe(401);
+  });
+  it("forwards only the trusted edge identity for same-zone Auth calls", async () => {
+    await request(
+      "/admin/auth/sign-in",
+      "POST",
+      { email: "publisher@example.test", password: "fixture-password" },
+      undefined,
+      {
+        origin: base,
+        "cf-connecting-ip": "198.51.100.40",
+        "x-real-ip": "spoofed-client",
+      },
+    );
+    const call = [...fetchSpy.mock.calls]
+      .reverse()
+      .find(([url]) => String(url).endsWith("/api/auth/sign-in/email"));
+    const headers = new Headers(call?.[1]?.headers);
+    expect(headers.get("x-real-ip")).toBe("198.51.100.40");
+  });
+  it("preserves Auth rate limits and their retry deadline", async () => {
+    fetchSpy.mockImplementationOnce(
+      async () =>
+        new Response(null, { status: 429, headers: { "x-retry-after": "7" } }),
+    );
+    const response = await request(
+      "/admin/auth/sign-in",
+      "POST",
+      { email: "publisher@example.test", password: "fixture-password" },
+      undefined,
+      { origin: base },
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+  });
+  it("binds cookie mutations to the publisher displayed by the browser", async () => {
+    const response = await request(
+      "/admin/auth/sign-in",
+      "POST",
+      { email: "publisher@example.test", password: "fixture-password" },
+      undefined,
+      { origin: base },
+    );
+    const cookie = response.headers.get("set-cookie")!;
+    for (const expected of [undefined, "another-publisher"]) {
+      const result = await request(
+        "/admin/v1/skills/operations",
+        "POST",
+        await fixture(),
+        undefined,
+        {
+          origin: base,
+          cookie,
+          ...(expected ? { "x-publisher-subject": expected } : {}),
+        },
+      );
+      expect(result.status).toBe(409);
+    }
+    expect(
+      (await new D1SkillRecords(bindings.DB).read()).operations,
+    ).toHaveLength(0);
+    const matching = await request(
+      "/admin/v1/skills/operations",
+      "POST",
+      await fixture(),
+      undefined,
+      { origin: base, cookie, "x-publisher-subject": "publisher" },
+    );
+    expect(matching.status).toBe(202);
+  });
+  it("does not load private publication receipts on anonymous reads", async () => {
+    await publish();
+    const read = vi.spyOn(D1SkillRecords.prototype, "read");
+    try {
+      const response = await request("/v1/skills/packages");
+      expect(response.status).toBe(200);
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it("normalizes semantic version aliases without discarding build identities", async () => {
+    const value = await fixture();
+    if (value.action !== "publish_release")
+      throw Error("Expected publication fixture");
+    expect(
+      manifestSchema.parse({ ...value.manifest, version: "v1.0.0" }).version,
+    ).toBe("1.0.0");
+    expect(
+      manifestSchema.safeParse({ ...value.manifest, version: "1.0.0+build.1" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("prevents a second release using an alias of an already published version", async () => {
+    await publish(await fixture("writing", "writing-v1", "v1.0.0"));
+    const repeated = await fixture("writing", "writing-copy", "1.0.0", 1);
+    const response = await request(
+      "/admin/v1/skills/operations",
+      "POST",
+      repeated,
+      publisher,
+    );
+    expect(response.status).toBe(409);
+    expect((await json<{ code: string }>(response)).code).toBe(
+      "release_exists",
+    );
+    expect(
+      (await new D1SkillRecords(bindings.DB).read()).releases,
+    ).toHaveLength(1);
+  });
+  it("preserves a skill key when a removed skill returns in a later release", async () => {
+    await publish();
+    const middle = await fixture("writing", "writing-v2", "2.0.0", 1);
+    if (middle.action !== "publish_release")
+      throw Error("Expected publication fixture");
+    middle.manifest.skills[0].name = "different-skill";
+    middle.manifest.skills[0].key = "different-skill";
+    await publish(middle);
+    const next = await fixture("writing", "writing-v3", "3.0.0", 2);
+    if (next.action !== "publish_release")
+      throw Error("Expected publication fixture");
+    next.manifest.skills[0].key = "changed-key";
+    const response = await request(
+      "/admin/v1/skills/operations",
+      "POST",
+      next,
+      publisher,
+    );
+    expect(response.status).toBe(409);
+    expect((await json<{ code: string }>(response)).code).toBe(
+      "skill_identity",
+    );
+  });
   it("keeps browsing anonymous and all byte access authenticated", async () => {
     expect((await request("/v1/skills/packages")).status).toBe(200);
     await publish();
@@ -235,6 +385,8 @@ describe("published catalog and authority", () => {
     );
     expect(login.status).toBe(200);
     const cookie = login.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^__Host-skill_session=/);
+    expect(cookie).not.toContain("Domain=");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
     expect(cookie).toContain("SameSite=Strict");
@@ -392,9 +544,7 @@ describe("published catalog and authority", () => {
     const page = await json<{
       items: { id: string }[];
       nextCursor: string;
-    }>(
-      await request("/v1/skills/packages?limit=1"),
-    );
+    }>(await request("/v1/skills/packages?limit=1"));
     expect(page.nextCursor).toBeTruthy();
     expect(page.items.map((item) => item.id)).toEqual(["Beta"]);
     const second = await json<{ items: { id: string }[] }>(

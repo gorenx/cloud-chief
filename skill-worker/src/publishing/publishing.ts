@@ -13,6 +13,13 @@ import {
 } from "../adapters/records";
 import { insist, Problem, sha256 } from "../http/problems";
 
+import { parse as parseVersion } from "semver";
+function versionIdentity(value: string) {
+  const version = parseVersion(value);
+  return version
+    ? `${version.version}${version.build.length ? `+${version.build.join(".")}` : ""}`
+    : value;
+}
 const conflictAttempts = 4;
 export class SkillPublishing {
   constructor(
@@ -22,16 +29,14 @@ export class SkillPublishing {
   private async write(
     id: string,
     step: string,
-    decide: (
-      s: Snapshot,
-    ) => Promise<{
+    decide: (s: Snapshot) => Promise<{
       changes: Mutation[];
       operation: Operation;
       publicChange?: boolean;
     }>,
   ): Promise<Operation> {
     for (let attempt = 0; attempt < conflictAttempts; attempt++) {
-      const snapshot = await this.records.read();
+      const snapshot = await this.records.read(id);
       const choice = await decide(snapshot);
       if (choice.changes.length === 0) return choice.operation;
       try {
@@ -142,7 +147,9 @@ export class SkillPublishing {
         !s.releases.some(
           (v) =>
             v.id === r.manifest.releaseId ||
-            (v.packageId === id && v.version === r.manifest.version),
+            (v.packageId === id &&
+              versionIdentity(v.version) ===
+                versionIdentity(r.manifest.version)),
         ),
         409,
         "release_exists",
@@ -154,21 +161,18 @@ export class SkillPublishing {
         "slug_exists",
         "This package slug belongs to another package.",
       );
-      const previous = pkg?.recommendedReleaseId
-        ? s.releases.find((v) => v.id === pkg.recommendedReleaseId)
-        : undefined;
-      if (previous)
-        for (const skill of r.manifest.skills) {
-          const old = previous.manifest.skills.find(
-            (v) => v.name === skill.name,
-          );
-          insist(
-            !old || old.key === skill.key,
-            409,
-            "skill_identity",
-            "Keep an existing skill's stable key when publishing its next version.",
-          );
-        }
+      for (const skill of r.manifest.skills) {
+        const previous = s.releases
+          .filter((release) => release.packageId === id)
+          .flatMap((release) => release.manifest.skills)
+          .filter((candidate) => candidate.name === skill.name);
+        insist(
+          previous.every((candidate) => candidate.key === skill.key),
+          409,
+          "skill_identity",
+          "Keep an existing skill's stable key across all published versions.",
+        );
+      }
     } else {
       insist(pkg, 404, "package_not_found", "The package was not found.");
       if (r.action !== "set_listing") {
@@ -213,7 +217,11 @@ export class SkillPublishing {
     body: ReadableStream,
     length: number,
   ) {
-    const original = this.original(await this.records.read(), id, publisherId);
+    const original = this.original(
+      await this.records.read(id),
+      id,
+      publisherId,
+    );
     insist(
       original.request.action === "publish_release",
       409,
@@ -247,7 +255,11 @@ export class SkillPublishing {
     });
   }
   async commit(id: string, publisherId: string) {
-    const original = this.original(await this.records.read(), id, publisherId);
+    const original = this.original(
+      await this.records.read(id),
+      id,
+      publisherId,
+    );
     if (original.state === "completed") return original;
     insist(
       original.state !== "cancelled",

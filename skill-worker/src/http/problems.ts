@@ -4,6 +4,7 @@ export class Problem extends Error {
     public code: string,
     message: string,
     public retryable = false,
+    public retryAfter?: string,
   ) {
     super(message);
   }

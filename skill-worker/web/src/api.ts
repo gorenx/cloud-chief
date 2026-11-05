@@ -1,3 +1,4 @@
+import { publisherHeader } from "../../src/contracts/skills";
 import type {
   Operation,
   OperationRequest,
@@ -49,26 +50,27 @@ export async function api<T>(
   return result as T;
 }
 export const operations = {
-  prepare: (request: OperationRequest) =>
+  prepare: (request: OperationRequest, publisher: string) =>
     api<Operation>("/admin/v1/skills/operations", {
       method: "POST",
+      headers: { [publisherHeader]: publisher },
       body: JSON.stringify(request),
     }),
   inspect: (id: string) =>
     api<Operation>(`/admin/v1/skills/operations/${encodeURIComponent(id)}`),
-  commit: (id: string) =>
+  commit: (id: string, publisher: string) =>
     api<Operation>(
       `/admin/v1/skills/operations/${encodeURIComponent(id)}/commit`,
-      { method: "POST" },
+      { method: "POST", headers: { [publisherHeader]: publisher } },
     ),
-  cancel: (id: string) =>
+  cancel: (id: string, publisher: string) =>
     api<Operation>(
       `/admin/v1/skills/operations/${encodeURIComponent(id)}/cancel`,
-      { method: "POST" },
+      { method: "POST", headers: { [publisherHeader]: publisher } },
     ),
-  upload: (id: string, blob: Blob) =>
+  upload: (id: string, blob: Blob, publisher: string) =>
     api<Operation>(
       `/admin/v1/skills/operations/${encodeURIComponent(id)}/artifact`,
-      { method: "PUT", body: blob },
+      { method: "PUT", body: blob, headers: { [publisherHeader]: publisher } },
     ),
 };

@@ -36,7 +36,14 @@ self.onmessage = async (event: MessageEvent<{ bytes: ArrayBuffer }>) => {
         if (
           entry.name
             .split("/")
-            .some((s) => s === ".git" || s === ".env" || s === ".dev.vars")
+            .some(
+              (s) =>
+                s === ".git" ||
+                s === ".env" ||
+                s.startsWith(".env.") ||
+                s === ".dev.vars" ||
+                s.startsWith(".dev.vars."),
+            )
         )
           throw Error(
             "Remove repository metadata and environment files before publishing.",
@@ -44,9 +51,18 @@ self.onmessage = async (event: MessageEvent<{ bytes: ArrayBuffer }>) => {
         return true;
       },
     });
+    if (Object.keys(files).length !== names.size)
+      throw Error("The ZIP contains unsupported file names.");
     const entries: Manifest["files"] = [];
     const skills: Manifest["skills"] = [];
+    let actualExpanded = 0;
     for (const [path, bytes] of Object.entries(files)) {
+      actualExpanded += bytes.length;
+      if (
+        bytes.length > policy.fileBytes ||
+        actualExpanded > policy.expandedBytes
+      )
+        throw Error("The inflated package exceeds its file-size limits.");
       entries.push({ path, size: bytes.length, sha256: await hash(bytes) });
       if (path.split("/").at(-1) === "SKILL.md") {
         const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);

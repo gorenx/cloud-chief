@@ -1,4 +1,4 @@
-import type { Manifest } from "../../src/contracts/skills";
+import { policy, type Manifest } from "../../src/contracts/skills";
 export type PreparedPackage = {
   blob: Blob;
   files: Manifest["files"];
@@ -7,6 +7,8 @@ export type PreparedPackage = {
 };
 const preparationTimeout = 30000;
 export function preparePackage(file: File): Promise<PreparedPackage> {
+  if (file.size > policy.artifactBytes)
+    return Promise.reject(Error("Choose a ZIP package no larger than 32 MiB."));
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./package-worker.ts", import.meta.url), {
       type: "module",
