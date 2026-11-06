@@ -180,6 +180,10 @@ export type SkillPackage = z.infer<typeof packageSchema> & {
   updatedAt: string;
 };
 export type Release = {
+  publication: number;
+  catalogTitle: string;
+  catalogSummary: string;
+  catalogCategory: string;
   id: string;
   packageId: string;
   version: string;

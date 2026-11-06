@@ -297,7 +297,7 @@ export class SkillPublishing {
         const m = request.manifest;
         const pkg = request.package;
         changes.push({
-          sql: "INSERT INTO releases(id,package_id,version,manifest,manifest_digest,artifact_key,artifact_digest,artifact_size,downloadable,published_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          sql: "INSERT INTO releases(id,package_id,version,manifest,manifest_digest,artifact_key,artifact_digest,artifact_size,downloadable,published_at,publication,catalog_title,catalog_summary,catalog_category) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           values: [
             m.releaseId,
             pkg.id,
@@ -309,6 +309,8 @@ export class SkillPublishing {
             m.artifact.size,
             1,
             now,
+            Math.max(0,...s.releases.map(release=>release.publication))+1,
+            pkg.title, pkg.summary, pkg.category,
           ],
         });
         if (request.expectedGeneration === 0)

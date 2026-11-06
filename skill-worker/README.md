@@ -140,3 +140,15 @@ Implementation `6037966` upgrades fflate to 0.8.3, Zod to 4.6.6 and Hono to 4.13
 Deployed at 19:36 China Standard Time to [skills.angoren.com](https://skills.angoren.com): version `620afda4-1c05-4d7a-9769-1343a0ac432a`, confirmed at 100% traffic. No new Skill migration was needed. Existing D1/R2 bindings, both publisher subjects, Auth URLs and the enabled custom domain were retained. Measured Worker: 995.74 KiB (168.55 KiB gzip), startup 16 ms; web JS 345.71 kB (104.91 kB gzip), CSS 10.90 kB (3.06 kB gzip), preparation worker 234.12 kB. The dependency security updates explain these changed artifacts; no size thresholds or features were relaxed.
 
 Live checks passed HTTPS rendering, public catalog, unauthenticated management/download rejection, recovery redirect to existing Auth, Chinese Auth pages and 390px layouts with no script errors. Cloudflare confirmed both repaired services at 100% traffic and both custom domains enabled; Auth/Resend secret binding metadata was retained. Artifacts: ignored `dist/deploy/security-repair-99576898-3ffd-4a69-b66c-436153ab8ca6/` and `dist/deploy/security-repair-versions.json`. Real production password changes, inbox delivery and skill publication were not performed; their respective local acceptance does not replace those production checks. See [Auth's repair record](../auth-worker/README.md#security-repair-and-deployment--2026-11-05) for atomic credential changes, request limits and workspace test isolation details.
+
+## Skill directory publication cache contract
+
+The desktop consumes `GET /v1/skills/catalog`. This endpoint retains a publication
+upper bound across pages; later releases do not invalidate its cursor. Release-time
+title/summary/category live on immutable release rows. Current download availability
+is checked separately. See [implementation](IMPLEMENTATION.md).
+
+Apply [0002_catalog_publications.sql](migrations/0002_catalog_publications.sql) before
+deploying this source. Existing releases receive a deterministic baseline and the
+metadata available at migration time. This migration and endpoint have local test
+coverage; this change has not been deployed to production.

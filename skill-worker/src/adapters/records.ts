@@ -64,6 +64,8 @@ export class D1SkillRecords implements SkillRecords {
           artifactSize: r.artifact_size,
           downloadable: Boolean(r.downloadable),
           publishedAt: r.published_at,
+          publication:r.publication,
+          catalogTitle:r.catalog_title, catalogSummary:r.catalog_summary, catalogCategory:r.catalog_category,
         }),
       ),
     };

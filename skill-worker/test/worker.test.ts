@@ -567,6 +567,41 @@ describe("published catalog and authority", () => {
         .status,
     ).toBe(409);
   });
+  it("keeps skill pages and release metadata fixed after later publications", async () => {
+    await publish(await fixture("alpha", "alpha-v1"));
+    await publish(await fixture("beta", "beta-v1"));
+    const first = await json<{
+      items: { packageId: string; packageName: string }[];
+      publicationBound: number;
+      nextCursor: string;
+    }>(await request("/v1/skills/catalog?limit=1"));
+    expect(first.items.map((item) => item.packageId)).toEqual(["alpha"]);
+    const next = await fixture("beta", "beta-v2", "2.0.0", 1);
+    if (next.action !== "publish_release") throw new Error("Invalid fixture");
+    next.package.title = "Changed title";
+    await publish(next);
+    const second = await json<{
+      items: { packageId: string; packageName: string; version: string }[];
+      publicationBound: number;
+    }>(
+      await request(
+        `/v1/skills/catalog?limit=1&cursor=${encodeURIComponent(first.nextCursor)}`,
+      ),
+    );
+    expect(second.publicationBound).toBe(first.publicationBound);
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0]).toMatchObject({
+      packageId: "beta",
+      packageName: "Writing",
+      version: "1.0.0",
+    });
+    const refreshed = await json<{
+      items: { packageId: string; packageName: string; version: string }[];
+    }>(await request("/v1/skills/catalog"));
+    expect(
+      refreshed.items.find((item) => item.packageId === "beta"),
+    ).toMatchObject({ packageName: "Changed title", version: "2.0.0" });
+  });
   it("serves exact ranges, head metadata and If-Range fallback", async () => {
     await publish();
     const path = "/v1/skills/packages/writing/releases/writing-v1/artifact";

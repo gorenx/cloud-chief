@@ -17,3 +17,9 @@ Public catalog/download reads exclude operation receipts entirely. Publishing re
 The Auth adapter preserves upstream rate-limit status and its deadline, forwards the edge-provided client IP for same-zone Cloudflare requests and rejects malformed tokens as credentials errors. SemVer input canonicalizes aliases such as a leading v; published version comparisons retain legacy alias equivalence and distinct build metadata. Archive preparation bounds actual inflated bytes as well as declared headers before manifest creation.
 
 Skill identity checks compare all historical releases of the package, including removed skills and disabled/non-recommended versions. HTTPS management cookies use the host-only `__Host-` prefix; existing unprefixed HTTPS cookies are not trusted after this change, so publishers sign in again while their retained requests remain recoverable.
+
+## Desktop catalog revision
+
+The desktop uses `GET /v1/skills/catalog` for individual skill discovery. Pages fix a publication upper bound and sort by package ID and skill key. A later release cannot invalidate that cursor. Each release retains its discovery title, summary and category at publication; changing package metadata cannot rewrite older pages. The existing package API remains for management consumers. Availability is checked again when downloading; cached discovery never grants download permission.
+
+Migration 0002 retains existing releases, assigning a deterministic publication order and taking existing discovery metadata as the legacy baseline. New releases append a sequence inside the existing serialized publication commit. No deployment or remote migration is performed as part of local implementation.

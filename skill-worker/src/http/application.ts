@@ -13,7 +13,7 @@ import {
   recoveryPageURL,
 } from "../adapters/identity";
 import { policy, publisherHeader } from "../contracts/skills";
-import { listCatalog, publicPackage } from "../catalog/catalog";
+import { listCatalog, listSkills, publicPackage } from "../catalog/catalog";
 import { availableRelease, streamArtifact } from "../downloads/downloads";
 import { SkillPublishing } from "../publishing/publishing";
 import { insist, Problem } from "./problems";
@@ -256,6 +256,7 @@ export function createApp() {
       await publishing(c.env).cancel(c.req.param("id"), c.get("publisher")),
     ),
   );
+  app.get("/v1/skills/catalog", async c=>c.json(await listSkills(await new D1SkillRecords(c.env.DB).readCatalog(),new URL(c.req.url).searchParams)));
   app.get("/v1/skills/packages", async (c) =>
     c.json(
       await listCatalog(
