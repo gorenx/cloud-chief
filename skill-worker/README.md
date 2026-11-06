@@ -151,4 +151,24 @@ is checked separately. See [implementation](IMPLEMENTATION.md).
 Apply [0002_catalog_publications.sql](migrations/0002_catalog_publications.sql) before
 deploying this source. Existing releases receive a deterministic baseline and the
 metadata available at migration time. This migration and endpoint have local test
-coverage; this change has not been deployed to production.
+coverage; production deployment is recorded below.
+
+
+## Catalog deployment — 2026-11-06
+
+Source commit: `b3a92df`. Applied production D1 migration
+`0002_catalog_publications.sql` successfully; a subsequent remote migration listing
+reported no pending migrations. Deployed at 14:29 CST to
+[skills.angoren.com](https://skills.angoren.com), version
+`2f178acb-c5f4-4c49-b64a-f90e203f1ab3`; Cloudflare confirmed 100% traffic.
+Worker upload: 999.75 KiB (169.28 KiB gzip); reported startup: 21 ms.
+Existing D1/R2, Auth and publisher bindings were retained.
+
+Live HTTPS checks passed health and management HTML (200), new skill catalog with
+client/platform filters (200), old package catalog (200), invalid cursor rejection
+(400), and anonymous management/artifact rejection (401). The new catalog returns
+`items: []`, `publicationBound: 0`, `nextCursor: null`; no production package or
+account was created. Requests used the existing system HTTP proxy after direct
+connections timed out, with TLS verification enabled. Authenticated production
+publication/download, populated pagination and desktop package installation remain
+unverified; local protocol/Worker/Desktop results are separate evidence.
