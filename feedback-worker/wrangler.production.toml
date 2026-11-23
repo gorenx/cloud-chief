@@ -1,0 +1,31 @@
+name = "impact-feedback"
+main = "src/index.ts"
+account_id = "b3838716ec9751a9294f72ae81d4eba3"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "feedback.impact.angoren.com", custom_domain = true }]
+
+[vars]
+GITHUB_REPOSITORY = "gorenx/impact-releases"
+GITHUB_APP_ID = "5876037"
+GITHUB_INSTALLATION_ID = "184708588"
+FEEDBACK_DAILY_SUBMISSION_LIMIT = "50"
+
+[secrets]
+required = ["GITHUB_PRIVATE_KEY"]
+
+[[d1_databases]]
+binding = "FEEDBACK"
+database_name = "impact-feedback"
+database_id = "9cb2dc15-c6e9-4865-ae44-3bb2f089b33f"
+migrations_dir = "migrations"
+
+[[ratelimits]]
+name = "FEEDBACK_LIMIT"
+namespace_id = "380511"
+simple = { limit = 5, period = 60 }
+
+[triggers]
+crons = ["* * * * *"]

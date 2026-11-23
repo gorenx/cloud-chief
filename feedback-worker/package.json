@@ -1,0 +1,22 @@
+{
+  "name": "impact-feedback-worker",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "wrangler deploy --dry-run --outdir dist/worker",
+    "deploy": "wrangler deploy --config wrangler.production.toml",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "db:migrate:local": "wrangler d1 migrations apply impact-feedback --local",
+    "db:migrate:remote": "wrangler d1 migrations apply impact-feedback --remote --config wrangler.production.toml"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
+    "@types/node": "24.13.3",
+    "tsx": "4.23.0",
+    "typescript": "6.0.3",
+    "wrangler": "4.107.1"
+  }
+}

@@ -4,6 +4,7 @@ packages:
   - "ai-gateway-worker"
   - "auth-worker"
   - "auth-worker/web"
+  - "feedback-worker"
   - "image-host-worker"
   - "skill-worker"
   - "skill-worker/web"
