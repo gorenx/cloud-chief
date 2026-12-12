@@ -20,7 +20,8 @@ test("browser pages send the PKCE contract and expose the exact desktop callback
       state: params.get("state"),
     }),
   ).toString("base64url");
-  const complete = origin + creationDesktop.completePath;
+  const complete =
+    origin + creationDesktop.completePath + "?state=" + params.get("state");
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -34,7 +35,7 @@ test("browser pages send the PKCE contract and expose the exact desktop callback
       assert.equal(url.searchParams.get("code_challenge_method"), "S256");
       const body = route.request().postDataJSON();
       assert.equal(body.provider, "google");
-      assert.equal(body.callbackURL, creationDesktop.completePath);
+      assert.equal(origin + body.callbackURL, complete);
       await page.context().addCookies([
         {
           name: "better-auth." + creationDesktop.clientID,
@@ -61,6 +62,23 @@ test("browser pages send the PKCE contract and expose the exact desktop callback
     await link.getAttribute("href"),
     creationDesktop.protocol + "://auth/callback#token=" + handoff,
   );
+  const stale = new URL(complete);
+  stale.searchParams.set("state", randomBytes(32).toString("base64url"));
+  await page
+    .context()
+    .addCookies([
+      {
+        name: "better-auth." + creationDesktop.clientID,
+        value: handoff,
+        url: origin,
+      },
+    ]);
+  await page.goto(stale.href);
+  await page.getByRole("alert").waitFor();
+  assert.equal(
+    await page.getByRole("link", { name: /Open desktop app/ }).count(),
+    0,
+  );
   await page.goto(origin + creationDesktop.errorPath);
   await page.getByRole("alert").waitFor();
 });
@@ -71,6 +89,7 @@ test("an unlinked desktop user can open the account page and link Google", async
   const page = await browser.newPage({ locale: "en-US" });
   const origin = "https://issuer.example.test";
   const userId = randomBytes(16).toString("hex");
+  let failRead = true;
   let signedIn = false;
   let linked = false;
   await page.route("**/*", async (route) => {
@@ -92,6 +111,13 @@ test("an unlinked desktop user can open the account page and link Google", async
             : null,
         ),
       });
+    if (url.pathname === "/api/auth/list-accounts" && failRead) {
+      failRead = false;
+      return route.fulfill({
+        status: 503,
+        json: { message: "Temporarily unavailable" },
+      });
+    }
     if (url.pathname === "/api/auth/list-accounts")
       return route.fulfill({
         json: linked ? [{ userId, providerId: "google" }] : [],
@@ -118,6 +144,9 @@ test("an unlinked desktop user can open the account page and link Google", async
   await page.waitForURL(origin + "/sign-in");
   signedIn = true;
   await page.goto(origin);
+  await page
+    .getByRole("button", { name: "Retry loading linked accounts" })
+    .click();
   await page.getByRole("button", { name: "Link Google" }).click();
   await page.getByText("Google is linked.", { exact: false }).waitFor();
 });

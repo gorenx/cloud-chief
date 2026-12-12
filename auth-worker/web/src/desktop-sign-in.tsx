@@ -1,35 +1,48 @@
 import { useEffect, useState } from "react";
 import { Button, Text } from "@radix-ui/themes";
-import { createAuthClient } from "better-auth/client";
-import { electronProxyClient } from "@better-auth/electron/proxy";
+import { authClient } from "./auth-client";
 import { creationDesktop } from "../../contracts/creation-desktop";
 import { useCopy } from "./copy";
 
-const client = createAuthClient({
-  plugins: [
-    electronProxyClient({
-      protocol: creationDesktop.protocol,
-      clientID: creationDesktop.clientID,
-    }),
-  ],
-  fetchOptions: { retry: 0 },
-});
+const handoffCookie = "better-auth." + creationDesktop.clientID;
 const opaqueParameter = /^[A-Za-z0-9_-]{43}$/;
+
+function handoffAddress(expectedState: string) {
+  const encoded = authClient.electron.getAuthorizationCode();
+  if (!encoded || !opaqueParameter.test(expectedState) || encoded.length > 1024)
+    return null;
+  try {
+    const payload = decodeURIComponent(encoded);
+    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(payload)) return null;
+    const { state, identifier } = JSON.parse(
+      atob(payload.replace(/-/g, "+").replace(/_/g, "/")),
+    );
+    if (
+      state !== expectedState ||
+      typeof identifier !== "string" ||
+      !/^[A-Za-z0-9]{32}$/.test(identifier)
+    )
+      return null;
+    return creationDesktop.protocol + "://auth/callback#token=" + encoded;
+  } catch {
+    return null;
+  }
+}
 
 export function DesktopSignIn({ complete = false }: { complete?: boolean }) {
   const { copy } = useCopy();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [handoff] = useState(() =>
-    complete ? client.electron.getAuthorizationCode() : null,
-  );
-  useEffect(() => {
-    if (!handoff) return;
-    const interval = client.ensureElectronRedirect();
-    return () => clearInterval(interval);
-  }, [handoff]);
   const params = new URLSearchParams(window.location.search);
   const state = params.get("state") ?? "";
+  const [handoff] = useState(() => (complete ? handoffAddress(state) : null));
+  useEffect(() => {
+    if (!handoff) return;
+    const current = authClient.electron.getAuthorizationCode();
+    if (!current || !handoff.endsWith("#token=" + current)) return;
+    document.cookie = handoffCookie + "=; Max-Age=0; Path=/";
+    window.location.replace(handoff);
+  }, [handoff]);
   const challenge = params.get("code_challenge") ?? "";
   if (failed) return <Text role="alert">{copy.desktopDeclined}</Text>;
   if (
@@ -38,19 +51,12 @@ export function DesktopSignIn({ complete = false }: { complete?: boolean }) {
   )
     return <Text role="alert">{copy.desktopExpired}</Text>;
   if (complete) {
-    if (!handoff || !/^[A-Za-z0-9_%=-]{1,1024}$/.test(handoff))
-      return <Text role="alert">{copy.desktopExpired}</Text>;
+    if (!handoff) return <Text role="alert">{copy.desktopExpired}</Text>;
     return (
       <>
         <Text as="p">{copy.desktopComplete}</Text>
         <Button asChild>
-          <a
-            href={
-              creationDesktop.protocol + "://auth/callback#token=" + handoff
-            }
-          >
-            {copy.desktopOpen}
-          </a>
+          <a href={handoff}>{copy.desktopOpen}</a>
         </Button>
       </>
     );
@@ -58,9 +64,10 @@ export function DesktopSignIn({ complete = false }: { complete?: boolean }) {
   async function signIn() {
     setPending(true);
     try {
-      const result = await client.signIn.social({
+      const result = await authClient.signIn.social({
         provider: creationDesktop.provider,
-        callbackURL: creationDesktop.completePath,
+        callbackURL:
+          creationDesktop.completePath + "?" + new URLSearchParams({ state }),
         errorCallbackURL: creationDesktop.errorPath,
         fetchOptions: {
           query: {
@@ -71,10 +78,10 @@ export function DesktopSignIn({ complete = false }: { complete?: boolean }) {
           },
         },
       });
-      if (result.error) setFailed(true);
+      if (result.error || !result.data?.url)
+        throw new Error("Google sign-in did not start.");
     } catch {
       setFailed(true);
-    } finally {
       setPending(false);
     }
   }

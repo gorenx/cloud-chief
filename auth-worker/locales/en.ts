@@ -1,4 +1,5 @@
 export const passwordEnglish = {
+  retryAccountLinks: "Retry loading linked accounts",
   googleLink: "Link Google",
   googleLinked: "Google is linked. You can now return to the desktop app and sign in with Google.",
   googleLinkFailed: "Linking did not finish. Try again with the Google account that matches your Impact email.",

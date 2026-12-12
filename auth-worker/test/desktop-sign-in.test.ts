@@ -124,7 +124,7 @@ test("Google browser authorization exchanges once for an independent desktop ses
     const startGoogle = () =>
       api("/api/auth/sign-in/social?" + query, {
         provider: "google",
-        callbackURL: creationDesktop.completePath,
+        callbackURL: creationDesktop.completePath + "?" + new URLSearchParams({ state }),
         errorCallbackURL: creationDesktop.errorPath,
       });
     let start = await startGoogle();
@@ -146,6 +146,7 @@ test("Google browser authorization exchanges once for an independent desktop ses
     if (destination.pathname === creationDesktop.errorPath)
       return { error: destination.searchParams.get("error") };
     assert.equal(destination.pathname, creationDesktop.completePath);
+    assert.equal(destination.searchParams.get("state"), state);
     const handoff = cookies.get("better-auth." + creationDesktop.clientID);
     assert.ok(
       handoff,

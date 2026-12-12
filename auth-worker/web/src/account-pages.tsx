@@ -11,7 +11,10 @@ import { creationDesktop } from "../../contracts/creation-desktop";
 
 function GoogleAccountLink({ userId }: { userId: string }) {
   const { copy } = useCopy();
-  const [linked, setLinked] = useState<boolean>();
+  const [status, setStatus] = useState<
+    "loading" | "linked" | "unlinked" | "unavailable"
+  >("loading");
+  const [reload, setReload] = useState(0);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [params] = useSearchParams();
@@ -23,22 +26,24 @@ function GoogleAccountLink({ userId }: { userId: string }) {
         const result = await authClient.listAccounts();
         if (!current) return;
         if (!result.data) throw new Error("Could not read linked accounts.");
-        setLinked(
+        if (result.data.some((account) => account.userId !== userId))
+          throw new Error("The account changed.");
+        setStatus(
           result.data.some(
-            (account) =>
-              account.userId === userId &&
-              account.providerId === creationDesktop.provider,
-          ),
+            (account) => account.providerId === creationDesktop.provider,
+          )
+            ? "linked"
+            : "unlinked",
         );
       } catch {
-        if (current) setMessage(copy.loadingFailed);
+        if (current) setStatus("unavailable");
       }
     }
     void readAccounts();
     return () => {
       current = false;
     };
-  }, [userId, copy.loadingFailed]);
+  }, [userId, reload]);
   async function linkGoogle() {
     setPending(true);
     setMessage("");
@@ -57,13 +62,29 @@ function GoogleAccountLink({ userId }: { userId: string }) {
       }
     }
   }
-  if (linked) return <Text role="status">{copy.googleLinked}</Text>;
+  if (status === "unavailable")
+    return (
+      <>
+        <Feedback message={copy.loadingFailed} />
+        <Button
+          variant="soft"
+          onClick={() => {
+            setStatus("loading");
+            setReload((previous) => previous + 1);
+          }}
+        >
+          {copy.retryAccountLinks}
+        </Button>
+      </>
+    );
+  if (status === "linked")
+    return <Text role="status">{copy.googleLinked}</Text>;
   return (
     <>
       <Button
         variant="soft"
         size="3"
-        disabled={linked === undefined || pending}
+        disabled={status === "loading" || pending}
         onClick={() => void linkGoogle()}
       >
         <Pending busy={pending}>{copy.googleLink}</Pending>

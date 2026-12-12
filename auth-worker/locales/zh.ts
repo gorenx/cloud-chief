@@ -1,6 +1,7 @@
 import type { passwordEnglish } from "./en";
 
 export const passwordChinese: Record<keyof typeof passwordEnglish, string> = {
+  retryAccountLinks: "重新读取关联状态",
   googleLink: "关联 Google",
   googleLinked: "已关联 Google。现在可以回到桌面应用，使用 Google 登录。",
   googleLinkFailed: "关联未完成。请使用与当前 Impact 账号邮箱一致的 Google 账号重试。",
