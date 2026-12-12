@@ -8,6 +8,8 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { getAdapter } from "better-auth/db/adapter";
 import { passwordCredentials } from "./password-credentials";
 import { requestPolicy, resetEndpoint } from "./request-policy";
+import { electron } from "@better-auth/electron";
+import { creationDesktop } from "../contracts/creation-desktop";
 import { bearer, jwt } from "better-auth/plugins";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { baseURL, isEnabled, trustedOrigins } from "./config";
@@ -33,7 +35,11 @@ export async function createAuth(
     database: env.DB,
     rateLimit: { enabled: true, storage: "database" },
     trustedOrigins: trustedOrigins(env, request),
-    disabledPaths: oauthStrict ? ["/token"] : [],
+    disabledPaths: [
+      "/electron/init-oauth-proxy",
+      "/electron/transfer-user",
+      ...(oauthStrict ? ["/electron/token", "/token"] : []),
+    ],
     advanced: {
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
       ...(execution
@@ -76,6 +82,14 @@ export async function createAuth(
     plugins: [
       requestPolicy(),
       bearer(),
+      ...(oauthStrict
+        ? []
+        : [
+            electron({
+              clientID: creationDesktop.clientID,
+              disableOriginOverride: true,
+            }),
+          ]),
       jwt({
         disableSettingJwtHeader: oauthStrict,
         jwks: {

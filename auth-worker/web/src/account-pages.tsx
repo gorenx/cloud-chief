@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Heading, Link as TextLink, Text } from "@radix-ui/themes";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { LogOut, ArrowUpRight, KeyRound } from "lucide-react";
@@ -6,6 +6,77 @@ import { authClient } from "./auth-client";
 import { useCopy } from "./copy";
 import { Feedback, Pending, usePageLifetime } from "./controls";
 import { passwordPath } from "../../contracts/passwords";
+
+import { creationDesktop } from "../../contracts/creation-desktop";
+
+function GoogleAccountLink({ userId }: { userId: string }) {
+  const { copy } = useCopy();
+  const [linked, setLinked] = useState<boolean>();
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [params] = useSearchParams();
+  const active = usePageLifetime();
+  useEffect(() => {
+    let current = true;
+    async function readAccounts() {
+      try {
+        const result = await authClient.listAccounts();
+        if (!current) return;
+        if (!result.data) throw new Error("Could not read linked accounts.");
+        setLinked(
+          result.data.some(
+            (account) =>
+              account.userId === userId &&
+              account.providerId === creationDesktop.provider,
+          ),
+        );
+      } catch {
+        if (current) setMessage(copy.loadingFailed);
+      }
+    }
+    void readAccounts();
+    return () => {
+      current = false;
+    };
+  }, [userId, copy.loadingFailed]);
+  async function linkGoogle() {
+    setPending(true);
+    setMessage("");
+    try {
+      const result = await authClient.linkSocial({
+        provider: creationDesktop.provider,
+        callbackURL: "/",
+        errorCallbackURL: "/?googleLink=failed",
+      });
+      if (!result.data?.url || result.error)
+        throw new Error("Google linking failed.");
+    } catch {
+      if (active.current) {
+        setMessage(copy.googleLinkFailed);
+        setPending(false);
+      }
+    }
+  }
+  if (linked) return <Text role="status">{copy.googleLinked}</Text>;
+  return (
+    <>
+      <Button
+        variant="soft"
+        size="3"
+        disabled={linked === undefined || pending}
+        onClick={() => void linkGoogle()}
+      >
+        <Pending busy={pending}>{copy.googleLink}</Pending>
+      </Button>
+      <Feedback
+        message={
+          message ||
+          (params.get("googleLink") === "failed" ? copy.googleLinkFailed : "")
+        }
+      />
+    </>
+  );
+}
 
 export function AccountPage() {
   const { copy } = useCopy();
@@ -31,6 +102,7 @@ export function AccountPage() {
         {session.user.email}
       </Text>
       <div className="account-actions">
+        <GoogleAccountLink key={session.user.id} userId={session.user.id} />
         <Button asChild size="3" variant="soft">
           <Link to={passwordPath}>
             <KeyRound size={16} />

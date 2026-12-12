@@ -1,4 +1,15 @@
 export const passwordEnglish = {
+  googleLink: "Link Google",
+  googleLinked: "Google is linked. You can now return to the desktop app and sign in with Google.",
+  googleLinkFailed: "Linking did not finish. Try again with the Google account that matches your Impact email.",
+  googleLinkNeeded: "Sign in to your existing Impact account, then link the Google account with the same email.",
+  googleLinkAccount: "Open Impact account",
+  desktopDeclined: "Google sign-in did not finish. Return to the desktop app to retry or use your original sign-in method.",
+  desktopOpen: "Open desktop app",
+  desktopFirstSignIn: "Your first Google sign-in can create a cloud account.",
+  desktopGoogle: "Continue with Google",
+  desktopComplete: "Return to the desktop app to finish signing in.",
+  desktopExpired: "Start a new sign-in from the desktop app.",
   title: "Change password",
   description:
     "Enter your current password and choose a new password. You will be signed out on all devices.",

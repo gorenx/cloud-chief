@@ -1,3 +1,4 @@
+import { creationDesktop } from "../contracts/creation-desktop";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
@@ -8,7 +9,7 @@ import {
   requireSession,
   sessionFromRequest,
 } from "./auth";
-import { appName, corsOrigin } from "./config";
+import { appName, corsOrigin, isEnabled } from "./config";
 import { json, problem } from "./http";
 import type { AppBindings } from "./types";
 import { passwordPath, recoveryPaths } from "../contracts/passwords";
@@ -58,6 +59,8 @@ export function createApp() {
         signUpPage: "/sign-up",
         changePasswordPage: passwordPath,
         recoveryPage: recoveryPaths.request,
+        creationDesktopSignIn: creationDesktop.startPath,
+        creationDesktopToken: creationDesktop.tokenPath,
         betterAuth: "/api/auth/*",
         session: "/api/session",
         jwtProtected: "/api/protected/jwt",
@@ -82,6 +85,38 @@ export function createApp() {
     }
     return (await createAuth(c.env, c.req.raw)).handler(
       new Request(url, c.req.raw),
+    );
+  });
+
+  app.post(creationDesktop.tokenPath, async (c) => {
+    if (isEnabled(c.env.OAUTH_STRICT)) return problem(404, "not_found");
+    const authorization = c.req.header("authorization");
+    if (!authorization?.startsWith("Bearer "))
+      return problem(401, "unauthorized");
+    const auth = await createAuth(c.env, c.req.raw, c.executionCtx);
+    const session = await auth.api.getSession({
+      headers: new Headers({ authorization }),
+      query: { disableCookieCache: true },
+    });
+    if (!session || session.session.userId !== session.user.id)
+      return problem(401, "unauthorized");
+    const iat = Math.floor(Date.now() / 1000);
+    const exp = Math.min(
+      iat + creationDesktop.proofLifetimeSeconds,
+      Math.floor(session.session.expiresAt.getTime() / 1000),
+    );
+    if (exp <= iat) return problem(401, "unauthorized");
+    return json(
+      await auth.api.signJWT({
+        body: {
+          payload: {
+            sub: session.user.id,
+            aud: creationDesktop.audience,
+            iat,
+            exp,
+          },
+        },
+      }),
     );
   });
 

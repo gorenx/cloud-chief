@@ -1,6 +1,14 @@
 import { Button, Text, Theme } from "@radix-ui/themes";
 import { ArrowUpRight, Sparkles } from "lucide-react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  BrowserRouter,
+  Link,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
+import { creationDesktop } from "../../contracts/creation-desktop";
+import { DesktopSignIn } from "./desktop-sign-in";
 import { CopyProvider, useCopy } from "./copy";
 import { CredentialPage } from "./credential-pages";
 import { ChangePasswordPage, RecoveryPage, ResetPage } from "./password-pages";
@@ -40,6 +48,30 @@ function AccountLayout() {
         <main>
           <section className="account-panel" key={location.key}>
             <Routes>
+              <Route
+                path={creationDesktop.errorPath}
+                element={
+                  new URLSearchParams(location.search).get("error") ===
+                  "account_not_linked" ? (
+                    <>
+                      <Text role="alert">{copy.googleLinkNeeded}</Text>
+                      <Button asChild>
+                        <Link to="/">{copy.googleLinkAccount}</Link>
+                      </Button>
+                    </>
+                  ) : (
+                    <Text role="alert">{copy.desktopDeclined}</Text>
+                  )
+                }
+              />
+              <Route
+                path={creationDesktop.startPath}
+                element={<DesktopSignIn />}
+              />
+              <Route
+                path={creationDesktop.completePath}
+                element={<DesktopSignIn complete />}
+              />
               <Route path="/" element={<AccountPage />} />
               <Route path="/sign-in" element={<CredentialPage />} />
               <Route path="/sign-up" element={<CredentialPage signup />} />

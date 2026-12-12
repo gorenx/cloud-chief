@@ -10,24 +10,26 @@
     "db:migrate:local": "wrangler d1 migrations apply cloud-chief-auth --local",
     "db:migrate:remote": "wrangler d1 migrations apply cloud-chief-auth --remote --config wrangler.production.toml",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && pnpm --filter auth-web typecheck",
+    "test:desktop-browser": "pnpm --filter auth-web build && tsx --test test/desktop-browser.acceptance.ts",
     "test:smoke": "tsx scripts/smoke.ts",
     "test:password": "tsx test/password.acceptance.ts",
     "build": "pnpm --filter auth-web build && wrangler deploy --dry-run --outdir dist/worker",
-    "test": "tsx --test test/security.test.ts"
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
+    "@better-auth/core": "1.6.23",
+    "@better-auth/electron": "1.6.23",
     "@better-auth/oauth-provider": "1.6.23",
     "better-auth": "1.6.23",
     "hono": "4.13.11",
-    "jose": "6.2.3",
-    "@better-auth/core": "1.6.23"
+    "jose": "6.2.3"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
+    "@types/node": "24.13.3",
     "playwright": "1.64.0",
     "tsx": "4.23.0",
-    "@cloudflare/workers-types": "4.20260702.1",
     "typescript": "6.0.3",
-    "wrangler": "4.107.1",
-    "@types/node": "24.13.3"
+    "wrangler": "4.107.1"
   }
 }

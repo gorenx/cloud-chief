@@ -13,7 +13,7 @@ BETTER_AUTH_URL = "https://auth.angoren.com"
 FRONTEND_URL = "http://localhost:5173"
 TRUSTED_ORIGINS = "http://localhost:5173,http://localhost:8790"
 OAUTH_STRICT = "false"
-GOOGLE_CLIENT_ID = ""
+## Configure GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET as Worker secrets.
 GITHUB_CLIENT_ID = ""
 MAIL_FROM = "Impact <no-reply@mail.angoren.com>"
 

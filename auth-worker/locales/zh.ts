@@ -1,6 +1,17 @@
 import type { passwordEnglish } from "./en";
 
 export const passwordChinese: Record<keyof typeof passwordEnglish, string> = {
+  googleLink: "关联 Google",
+  googleLinked: "已关联 Google。现在可以回到桌面应用，使用 Google 登录。",
+  googleLinkFailed: "关联未完成。请使用与当前 Impact 账号邮箱一致的 Google 账号重试。",
+  googleLinkNeeded: "请先用原来的方式登录 Impact，再关联同邮箱的 Google 账号。",
+  googleLinkAccount: "打开 Impact 账户",
+  desktopDeclined: "Google 登录未完成。请回到桌面应用重试，也可以使用原来的登录方式。",
+  desktopOpen: "打开桌面应用",
+  desktopFirstSignIn: "首次使用 Google 登录时可能创建云账户。",
+  desktopGoogle: "使用 Google 继续",
+  desktopComplete: "请回到桌面应用完成登录。",
+  desktopExpired: "请从桌面应用重新发起登录。",
   title: "修改密码",
   description: "请输入当前密码，然后设置新密码。成功后所有设备均需重新登录。",
   account: "账号",
