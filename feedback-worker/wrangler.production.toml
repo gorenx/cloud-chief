@@ -8,7 +8,7 @@ preview_urls = false
 routes = [{ pattern = "feedback.impact.angoren.com", custom_domain = true }]
 
 [vars]
-GITHUB_REPOSITORY = "gorenx/impact-releases"
+GITHUB_REPOSITORY = "gorenx/vein"
 GITHUB_APP_ID = "5876037"
 GITHUB_INSTALLATION_ID = "184708588"
 FEEDBACK_DAILY_SUBMISSION_LIMIT = "50"
